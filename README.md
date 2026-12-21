@@ -45,6 +45,20 @@ python app.py --index
 
 The first OCR run downloads PaddleOCR models. Set `OCR_LANGUAGE` in `.env` to match your manuals. OCR runs locally, detects page layout and tables, and can resume from saved checkpoints. To try one page first, use `python ocr.py --manual "Example Handbook" --page 10`, where the manual argument is the PDF filename without its extension. If you replace a PDF or change OCR language, clear its corresponding checkpoint folder before rerunning OCR. Rebuilding the index preserves character sheets. Inspect the PDF when a scan makes a modifier or dice expression ambiguous.
 
+## Voice messages
+
+Install the optional transcription dependency inside the Conda environment:
+
+```powershell
+python -m pip install -r requirements-voice.txt
+```
+
+The microphone records on localhost or HTTPS after the browser grants access.
+On plain HTTP over Wi-Fi, the same button opens an audio-file picker. The server
+transcribes audio locally with Faster Whisper and places the text in the composer
+for review. The first transcription downloads the multilingual `base` model.
+Use `WHISPER_MODEL` in `.env` to select a different local model.
+
 ## Configuration
 
 | Variable | Default | Purpose |

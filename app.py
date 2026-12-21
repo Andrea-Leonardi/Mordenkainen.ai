@@ -12,6 +12,8 @@ from contextlib import contextmanager, closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from speech import MAX_AUDIO_BYTES, transcribe
+
 from character_fields import ABILITY_FIELDS, CORE, FIELDS, SLOT_LIMITS
 from sheet_renderer import render_page
 from settings import load_env
@@ -525,8 +527,30 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send({"error": "Page not found."}, 404)
 
+    def transcribe_request(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if not 0 < length <= MAX_AUDIO_BYTES:
+            self.send({"error": 'Use an audio file of up to 8 MB.'}, 400)
+            return
+        try:
+            text = transcribe(self.rfile.read(length))
+        except ValueError:
+            self.send({"error": 'Audio unreadable. Use a recording up to 90 seconds.'}, 400)
+        except RuntimeError as error:
+            self.log_error("%s", error)
+            self.send({"error": 'Local transcription is unavailable. Check your Whisper installation.'}, 503)
+        else:
+            self.send({"text": text})
+
+
     def do_POST(self):
         if not self.authorized():
+            return
+        if self.path == "/api/transcribe":
+            self.transcribe_request()
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
