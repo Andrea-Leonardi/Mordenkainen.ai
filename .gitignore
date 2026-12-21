@@ -1,0 +1,17 @@
+# Local configuration and campaign data
+.env
+.env.*
+!.env.example
+.access-pin
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.log
+*.pdf
+__pycache__/
+*.py[cod]
+.venv/
+documents/**
+!documents/**/
+!documents/**/.gitkeep

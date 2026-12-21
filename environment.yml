@@ -1,0 +1,8 @@
+name: mordenkainen-ai
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - PyMuPDF>=1.26,<2

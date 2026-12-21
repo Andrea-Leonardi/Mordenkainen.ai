@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mordenkainen.ai</title>
+<style>
+:root{color-scheme:light;--paper:#f0eade;--canvas:#faf7ef;--ink:#221c18;--dim:#62564a;--line:#d9cdbb;--red:#7e302b;--nav:#251e1a;--accent:#f6cb82;font:16px system-ui}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper)}[hidden]{display:none!important}
+a{color:inherit}button,input,textarea{font:inherit}button{cursor:pointer}button:disabled{opacity:.55;cursor:wait}
+button{border:1px solid var(--red);background:var(--red);color:white;border-radius:.4rem;padding:.65rem .85rem;font-weight:650}
+button.secondary{color:var(--red);background:transparent}input,textarea{width:100%;padding:.65rem .7rem;border:1px solid #a79885;border-radius:.35rem;background:#fffdf8;color:var(--ink)}textarea{resize:vertical;min-height:4rem}
+h1,h2,h3{font-family:Georgia,serif;margin:0}h1{font-size:clamp(2rem,4vw,3.8rem);line-height:1.04}h2{font-size:1.4rem}p{margin:.5rem 0 1rem}
+.shell{display:grid;grid-template-columns:16rem minmax(0,1fr);min-height:100vh}
+nav{background:var(--nav);color:#f8efdf;padding:1.6rem 1rem}nav h2{color:var(--accent);font-size:1.65rem;margin:0 .55rem 1.65rem}
+nav a,nav button{display:block;width:100%;text-align:left;text-decoration:none;padding:.75rem .65rem;border-radius:.35rem;margin:.13rem 0}
+nav a[aria-current=page]{background:#4b3329;color:#ffdc9e}nav h3{margin:1.5rem .65rem .45rem;font-size:1rem}
+nav button.secondary{color:#f8efdf;border-color:#795c47;margin-top:.7rem}#new-character{padding:.35rem .25rem}
+main{width:100%;max-width:92rem;padding:clamp(1rem,3vw,2.7rem);margin-inline:auto}
+#login{width:min(92%,28rem);margin:12vh auto;padding:1.6rem;background:var(--canvas);border:1px solid var(--line);border-radius:.7rem}
+label{display:block;font-weight:600;margin:.55rem 0 .28rem}#login button{margin-top:.75rem}
+#status{color:var(--red);min-height:1.35rem;font-size:.95rem;margin:.5rem 0}.header{margin-bottom:1.25rem}.header p,.meta{color:var(--dim)}
+.panel{background:var(--canvas);border:1px solid var(--line);border-radius:.65rem;padding:1rem;margin-bottom:1rem}
+.roster,.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5rem,1fr));gap:.6rem;margin:1rem 0}
+.roster a,.stat{display:block;border:1px solid var(--line);background:var(--canvas);border-radius:.5rem;padding:.7rem;text-decoration:none}
+.roster a{min-width:0}.roster b,.stat b{display:block;font-size:1.2rem}.stat span,.roster small{color:var(--dim)}
+.character-layout{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(17rem,1fr);gap:1rem;align-items:start}
+.groups details{padding:.35rem .8rem;border:1px solid var(--line);border-radius:.45rem;background:var(--canvas);margin-bottom:.55rem}
+summary{cursor:pointer;padding:.55rem 0;font-weight:700}
+dl{margin:.4rem 0 .75rem;display:grid;grid-template-columns:minmax(7rem,1fr) minmax(0,1.7fr);gap:.5rem .8rem}dt{color:var(--dim)}dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.fields-form label{margin-top:.7rem}.group-actions,.buttons{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.75rem}
+.chat{position:sticky;top:1rem}.transcript{max-height:24rem;overflow:auto;display:grid;gap:.55rem;margin:.65rem 0}
+.bubble{white-space:pre-wrap;overflow-wrap:anywhere;border-radius:.5rem;background:#efe5d6;padding:.65rem .75rem}
+.bubble.user{background:#e5e9dd;margin-left:1rem}.bubble strong{display:block;color:var(--dim);font-size:.77rem;margin-bottom:.2rem}
+.preview,pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}.preview{border-left:3px solid var(--red);padding:.5rem .75rem;margin:.75rem 0}
+.sheet-image{width:100%;height:auto;display:block;background:white}
+.sheet-toolbar{display:flex;gap:.45rem;flex-wrap:wrap;margin-bottom:.75rem}
+.sheet-toolbar button{min-width:2.6rem}
+.sheet-toolbar button[aria-pressed=false]{background:transparent;color:var(--red)}
+.sheet-panel{padding:.8rem} .sheet-panel img{border:1px solid var(--line);border-radius:.15rem}
+.field-editor>summary{color:var(--red)} .field-editor .groups{margin-top:.65rem}
+@media(min-width:621px) and (max-width:980px){.chat{order:initial}}
+@media(max-width:620px){.character-layout>div{order:-2}}
+@media(max-width:980px){.shell{grid-template-columns:12rem minmax(0,1fr)}.character-layout{grid-template-columns:1fr}.chat{position:static;order:-1}}
+@media(max-width:620px){.shell{display:block}nav{padding:.65rem .8rem}nav h2{margin:.15rem .4rem .4rem}nav h3{margin:.45rem .4rem .15rem}nav a{display:inline-block;width:auto;margin:.1rem;padding:.5rem .6rem}nav button.secondary{width:auto}dl{grid-template-columns:1fr 1.3fr}}
+</style>
+</head>
+<body>
+<form id="login">
+<h1>Mordenkainen.ai</h1>
+<label for="pin">Campaign access code</label><input id="pin" inputmode="numeric" type="password" required>
+<button>Sign in</button><p id="login-error" role="status"></p>
+</form>
+<div id="workspace" class="shell" hidden>
+<nav aria-label="Campaign menu">
+<h2>Mordenkainen.ai</h2>
+<a id="general-link" href="#questions">Campaign questions</a>
+<h3>Characters</h3><div id="nav-characters"></div>
+<button class="secondary" id="add-toggle" type="button">Add character</button>
+<form id="new-character" hidden>
+<label for="new-name">Character name</label><input id="new-name" maxlength="100" required>
+<button type="submit">Create sheet</button>
+</form>
+</nav>
+<main>
+<p id="status" role="status"></p>
+<div id="general">
+<header class="header"><h1>Campaign questions</h1><p id="index-status"></p></header>
+<div id="roster" class="roster"></div>
+<div class="panel">
+<form id="general-form">
+<label for="question">Ask about manuals, house rules, or characters</label>
+<textarea id="question" maxlength="1000" placeholder="How long does Mage Hand last?"></textarea>
+<button>Ask the sources</button>
+</form>
+<div id="general-chat" class="transcript" aria-live="polite"></div>
+<details id="evidence" hidden><summary>Retrieved passages</summary><div id="sources"></div></details>
+</div>
+</div>
+<div id="character" hidden>
+<header class="header"><h1 id="character-name"></h1><p id="character-class"></p></header>
+
+<div class="character-layout">
+<div>
+<section id="sheet-panel" class="panel sheet-panel" aria-label="Character sheet">
+<div class="sheet-toolbar" id="sheet-pages" aria-label="Sheet pages"></div>
+<p class="meta" id="sheet-loading" role="status">Loading the sheet…</p>
+<img class="sheet-image" id="live-sheet" alt="D&amp;D character sheet" width="594" height="783" hidden>
+</section>
+<details class="panel field-editor" id="field-editor">
+<summary>Edit fields</summary>
+<div id="groups" class="groups"></div>
+</details>
+</div>
+<section class="panel chat">
+<h2>Sheet chat</h2>
+<div id="sheet-chat" class="transcript" aria-live="polite"></div>
+<form id="sheet-form">
+<label for="request">What would you like to update?</label>
+<textarea id="request" maxlength="1000" placeholder="Set my armor class to 14"></textarea>
+<div class="buttons"><button>Send</button><button type="button" class="secondary" id="reset-chat">New request</button></div>
+</form>
+<div id="preview" class="preview" hidden></div>
+<div id="confirmation" class="buttons" hidden>
+<button type="button" id="save">Confirm changes</button>
+<button type="button" class="secondary" id="cancel">Cancel</button>
+</div>
+</section>
+</div>
+</div>
+</main>
+</div>
+<script>
+const el = id => document.getElementById(id);
+let code = sessionStorage.getItem('dnd-code') || '';
+let state, pending, editing, turns = [], busy = false, renderedId;
+let sheetObject, requestedImage, imageReady;
+let sheetPage = 1;
+const groupNames = new Map();
+const route = () => Number(location.hash.match(/^#character-(\d+)$/)?.[1]) || null;
+const active = () => state?.characters.find(character => character.id === route());
+
+async function api(path, body) {
+  const options = {headers: {'Authorization': 'Bearer ' + code}};
+  if (body !== undefined) {
+    options.method = 'POST';
+    options.headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch('/api/' + path, options);
+  if (!response.ok) throw new Error((await response.json()).error);
+  return response.headers.get('Content-Type').includes('application/json') ? response.json() : response.blob();
+}
+async function run(action, message = '') {
+  if (busy) return;
+  busy = true;
+  el('status').textContent = message;
+  el('login-error').textContent = '';
+  try {
+    await action();
+    el('status').textContent = '';
+  } catch (error) {
+    (el('workspace').hidden ? el('login-error') : el('status')).textContent = error.message;
+  } finally {
+    busy = false;
+  }
+}
+function make(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function characterLink(character, card = false) {
+  const f = character.fields;
+  const link = make('a');
+  link.href = '#character-' + character.id;
+  link.append(make(card ? 'b' : 'span', f.name));
+  if (card) link.append(make('small', [f.class_name && f.class_name + ' ' + f.level, 'AC ' + f.armor_class, 'HP ' + f.hp + '/' + f.max_hp].filter(Boolean).join(' · ')));
+  if (!card && route() === character.id) link.setAttribute('aria-current', 'page');
+  return link;
+}
+function renderMenu() {
+  el('nav-characters').replaceChildren(...state.characters.map(character => characterLink(character)));
+  el('roster').replaceChildren(...state.characters.map(character => characterLink(character, true)));
+  if (active()) el('general-link').removeAttribute('aria-current');
+  else el('general-link').setAttribute('aria-current', 'page');
+}
+function showSheetHeader(f) {
+  el('character-name').textContent = f.name;
+  el('character-class').textContent = [f.class_name, 'Level ' + f.level, f.subclass, f.ancestry].filter(Boolean).join(' · ');
+}
+const pageNames = ['Character', 'Background', 'Spells'];
+function displaySheet(character) {
+  const count = 3;
+  el('sheet-pages').replaceChildren(...pageNames.slice(0, count).map((name, index) => {
+    const button = make('button', name);
+    button.type = 'button';
+    button.setAttribute('aria-pressed', String(sheetPage === index + 1));
+    button.onclick = () => {
+      if (sheetPage === index + 1 || route() !== character.id) return;
+      sheetPage = index + 1;
+      el('live-sheet').hidden = true;
+      displaySheet(active());
+    };
+    return button;
+  }));
+  const key = [character.id, character.version, sheetPage].join('/');
+  if (key === requestedImage || key === imageReady) return;
+  requestedImage = key;
+  el('sheet-loading').hidden = false;
+  el('sheet-loading').textContent = 'Loading the sheet…';
+  api('sheet-page/' + character.id + '/' + sheetPage).then(picture => {
+    if (requestedImage !== key || route() !== character.id) return;
+    if (sheetObject) URL.revokeObjectURL(sheetObject);
+    sheetObject = URL.createObjectURL(picture);
+    el('live-sheet').src = sheetObject;
+    el('live-sheet').alt = pageNames[sheetPage - 1] + ' for ' + character.fields.name;
+    el('live-sheet').hidden = false;
+    el('sheet-loading').hidden = true;
+    imageReady = key;
+  }).catch(error => {
+    if (requestedImage === key) el('sheet-loading').textContent = error.message;
+  }).finally(() => {
+    if (requestedImage === key) requestedImage = undefined;
+  });
+}
+function groupEntries() {
+  if (!groupNames.size) {
+    for (const [key, meta] of Object.entries(state.fields)) {
+      if (!groupNames.has(meta.group)) groupNames.set(meta.group, []);
+      groupNames.get(meta.group).push([key, meta]);
+    }
+  }
+  return groupNames;
+}
+function renderGroups(character) {
+  const open = new Set([...el('groups').querySelectorAll('details[open]')].map(node => node.dataset.group));
+  const sections = [];
+  for (const [group, entries] of groupEntries()) {
+    const details = make('details');
+    details.dataset.group = group;
+    details.open = open.has(group) || (!open.size && group === 'Combat');
+    details.append(make('summary', group));
+    const list = make('dl');
+    for (const [key, meta] of entries) {
+      const value = character.fields[key];
+      list.append(make('dt', meta.label), make('dd', value === '' ? '—' : value));
+    }
+    const edit = make('button', 'Edit ' + group.toLowerCase(), 'secondary');
+    edit.type = 'button';
+    edit.onclick = () => openEditor(character, group, entries, details);
+    details.append(list, edit);
+    sections.push(details);
+  }
+  el('groups').replaceChildren(...sections);
+}
+function openEditor(character, group, entries, detail) {
+  editing = {id: character.id, version: character.version};
+  const form = make('form', undefined, 'fields-form');
+  const controls = {};
+  for (const [key, meta] of entries) {
+    const numeric = typeof meta.default === 'number';
+    const input = make(numeric || key === 'name' ? 'input' : 'textarea');
+    if (numeric) { input.type = 'number'; input.step = '1'; input.required = true; }
+    else if (key !== 'name') input.rows = 2;
+    input.value = character.fields[key];
+    input.id = 'edit-' + key;
+    const label = make('label', meta.label);
+    label.htmlFor = input.id;
+    form.append(label, input);
+    controls[key] = input;
+  }
+  const save = make('button', 'Review changes');
+  const cancel = make('button', 'Close', 'secondary');
+  cancel.type = 'button';
+  cancel.onclick = () => { editing = undefined; renderGroups(active()); };
+  const actions = make('div', undefined, 'group-actions');
+  actions.append(save, cancel);
+  form.append(actions);
+  detail.replaceChildren(make('summary', group), form);
+  form.onsubmit = event => {
+    event.preventDefault();
+    run(async () => {
+      const fields = {};
+      for (const [key, meta] of entries) {
+        const value = typeof meta.default === 'number' ? controls[key].valueAsNumber : controls[key].value.trim();
+        if (value !== character.fields[key]) fields[key] = value;
+      }
+      if (!Object.keys(fields).length) return;
+      const proposal = await api('edit', {character_id: editing.id, version: editing.version, fields});
+      if (route() !== character.id) return;
+      showProposal(proposal);
+      el('preview').scrollIntoView({block: 'nearest'});
+    }, 'Checking changes…');
+  };
+}
+function renderRoute(force = false) {
+  const character = active();
+  if (force || renderedId !== character?.id) {
+    editing = undefined;
+    resetChat();
+    el('groups').replaceChildren();
+    el('field-editor').open = false;
+    el('live-sheet').hidden = true;
+    requestedImage = undefined;
+    imageReady = undefined;
+    sheetPage = 1;
+  }
+  renderedId = character?.id;
+  renderMenu();
+  el('general').hidden = Boolean(character);
+  el('character').hidden = !character;
+  if (character) {
+    showSheetHeader(character.fields);
+    el("sheet-panel").hidden = !state.template_available;
+    if (state.template_available) displaySheet(character);
+    if (!editing) renderGroups(character);
+    if (!state.template_available) el("field-editor").open = true;
+  }
+}
+async function refresh(force = false) {
+  const next = await api('state');
+  const changed = !state || JSON.stringify(state.characters) !== JSON.stringify(next.characters) || state.passages !== next.passages;
+  state = next;
+  el('index-status').textContent = next.passages
+    ? next.passages + ' indexed passages · ' + next.model
+    : 'No manual index yet. Character sheets are available.';
+  if (changed || force) renderRoute(force);
+  sessionStorage.setItem('dnd-code', code);
+  el('login').hidden = true;
+  el('workspace').hidden = false;
+}
+function bubble(container, role, text) {
+  const node = make('div', undefined, 'bubble ' + role);
+  node.append(make('strong', role === 'user' ? 'You' : 'Assistant'), make('div', text));
+  container.append(node);
+  container.scrollTop = container.scrollHeight;
+}
+function clearProposal() {
+  pending = undefined;
+  el('preview').hidden = true;
+  el('confirmation').hidden = true;
+}
+function resetChat() {
+  turns = [];
+  el('sheet-chat').replaceChildren();
+  el('request').value = '';
+  clearProposal();
+}
+function formatChange(label, change) {
+  const {before, after} = change;
+  if (typeof before !== 'string' || typeof after !== 'string' ||
+      (!before.includes('\n') && !after.includes('\n'))) {
+    return label + ': ' + (before === '' ? '—' : before) + ' → ' + (after === '' ? '—' : after);
+  }
+  const oldLines = before.split('\n');
+  const newLines = after.split('\n');
+  let start = 0;
+  while (start < oldLines.length && start < newLines.length && oldLines[start] === newLines[start]) start++;
+  let oldEnd = oldLines.length, newEnd = newLines.length;
+  while (oldEnd > start && newEnd > start && oldLines[oldEnd - 1] === newLines[newEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+  return [label, ...oldLines.slice(start, oldEnd).map(line => '− ' + line),
+    ...newLines.slice(start, newEnd).map(line => '+ ' + line)].join('\n');
+}
+function showProposal(result) {
+  const lines = Object.entries(result.changes).map(([key, value]) =>
+    formatChange(state.fields[key].label, value)
+  );
+  if (result.notice) lines.push(result.notice);
+  if (!lines.length) lines.push('The sheet already has the requested values.');
+  el('preview').textContent = lines.join('\n');
+  el('preview').hidden = false;
+  pending = result;
+  el('confirmation').hidden = !Object.keys(result.changes).length;
+}
+el('login').onsubmit = event => {
+  event.preventDefault();
+  code = el('pin').value.trim();
+  run(() => refresh(true));
+};
+el('add-toggle').onclick = () => { el('new-character').hidden = !el('new-character').hidden; };
+el('new-character').onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    const character = await api('characters', {name: el('new-name').value});
+    el('new-name').value = '';
+    el('new-character').hidden = true;
+    location.hash = 'character-' + character.id;
+    await refresh(true);
+  });
+};
+el('general-form').onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    const text = el('question').value.trim();
+    if (!text) throw new Error('Enter a question.');
+    const data = await api('ask', {text});
+    bubble(el('general-chat'), 'user', text);
+    bubble(el('general-chat'), 'assistant', data.answer);
+    el('question').value = '';
+    const evidence = data.sources.map(source => '[' + source.id + '] ' + source.source + ', PDF page ' + source.page + '\n' + source.body);
+    if (data.rules) evidence.push('House rules\n' + data.rules);
+    el('sources').replaceChildren(...evidence.map(text => make('pre', text)));
+    el('evidence').hidden = !evidence.length;
+  }, 'Searching campaign sources…');
+};
+el('sheet-form').onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    const character = active();
+    const text = el('request').value.trim();
+    if (!text) throw new Error('Enter a request.');
+    clearProposal();
+    const result = await api('propose', {character_id: character.id, text, history: turns.slice(-8)});
+    if (route() !== character.id) return;
+    bubble(el('sheet-chat'), 'user', text);
+    el('request').value = '';
+    if (result.kind === 'update') {
+      turns = [];
+      showProposal(result);
+    } else {
+      bubble(el('sheet-chat'), 'assistant', result.message);
+      turns.push({role: 'user', text}, {role: 'assistant', text: result.message});
+    }
+    el('request').focus();
+  }, 'Interpreting the request with the local model…');
+};
+el('save').onclick = () => run(async () => {
+  const proposal = pending;
+  if (!proposal || proposal.after.id !== route()) return;
+  await api('save', {after: proposal.after, token: proposal.token});
+  editing = undefined;
+  clearProposal();
+  bubble(el('sheet-chat'), 'assistant', 'Sheet updated.');
+  await refresh();
+});
+el('cancel').onclick = clearProposal;
+el('reset-chat').onclick = resetChat;
+window.addEventListener('hashchange', () => { if (state) renderRoute(true); });
+setInterval(() => {
+  if (!busy && !el('workspace').hidden && document.visibilityState === 'visible') refresh().catch(() => {});
+}, 3000);
+if (code) run(() => refresh(true));
+</script>
+</body>
+</html>
