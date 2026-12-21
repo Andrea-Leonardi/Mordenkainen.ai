@@ -4,56 +4,116 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mordenkainen.ai</title>
+<link rel="icon" href="/brand.png" type="image/png">
 <style>
-:root{color-scheme:light;--paper:#f0eade;--canvas:#faf7ef;--ink:#221c18;--dim:#62564a;--line:#d9cdbb;--red:#7e302b;--nav:#251e1a;--accent:#f6cb82;font:16px system-ui}
-*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper)}[hidden]{display:none!important}
-a{color:inherit}button,input,textarea{font:inherit}button{cursor:pointer}button:disabled{opacity:.55;cursor:wait}
-button{border:1px solid var(--red);background:var(--red);color:white;border-radius:.4rem;padding:.65rem .85rem;font-weight:650}
-button.secondary{color:var(--red);background:transparent}input,textarea{width:100%;padding:.65rem .7rem;border:1px solid #a79885;border-radius:.35rem;background:#fffdf8;color:var(--ink)}textarea{resize:vertical;min-height:4rem}
-h1,h2,h3{font-family:Georgia,serif;margin:0}h1{font-size:clamp(2rem,4vw,3.8rem);line-height:1.04}h2{font-size:1.4rem}p{margin:.5rem 0 1rem}
-.shell{display:grid;grid-template-columns:16rem minmax(0,1fr);min-height:100vh}
-nav{background:var(--nav);color:#f8efdf;padding:1.6rem 1rem}nav h2{color:var(--accent);font-size:1.65rem;margin:0 .55rem 1.65rem}
-nav a,nav button{display:block;width:100%;text-align:left;text-decoration:none;padding:.75rem .65rem;border-radius:.35rem;margin:.13rem 0}
-nav a[aria-current=page]{background:#4b3329;color:#ffdc9e}nav h3{margin:1.5rem .65rem .45rem;font-size:1rem}
-nav button.secondary{color:#f8efdf;border-color:#795c47;margin-top:.7rem}#new-character{padding:.35rem .25rem}
-main{width:100%;max-width:92rem;padding:clamp(1rem,3vw,2.7rem);margin-inline:auto}
-#login{width:min(92%,28rem);margin:12vh auto;padding:1.6rem;background:var(--canvas);border:1px solid var(--line);border-radius:.7rem}
-label{display:block;font-weight:600;margin:.55rem 0 .28rem}#login button{margin-top:.75rem}
-#status{color:var(--red);min-height:1.35rem;font-size:.95rem;margin:.5rem 0}.header{margin-bottom:1.25rem}.header p,.meta{color:var(--dim)}
-.panel{background:var(--canvas);border:1px solid var(--line);border-radius:.65rem;padding:1rem;margin-bottom:1rem}
-.roster,.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5rem,1fr));gap:.6rem;margin:1rem 0}
-.roster a,.stat{display:block;border:1px solid var(--line);background:var(--canvas);border-radius:.5rem;padding:.7rem;text-decoration:none}
-.roster a{min-width:0}.roster b,.stat b{display:block;font-size:1.2rem}.stat span,.roster small{color:var(--dim)}
-.character-layout{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(17rem,1fr);gap:1rem;align-items:start}
-.groups details{padding:.35rem .8rem;border:1px solid var(--line);border-radius:.45rem;background:var(--canvas);margin-bottom:.55rem}
-summary{cursor:pointer;padding:.55rem 0;font-weight:700}
-dl{margin:.4rem 0 .75rem;display:grid;grid-template-columns:minmax(7rem,1fr) minmax(0,1.7fr);gap:.5rem .8rem}dt{color:var(--dim)}dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.fields-form label{margin-top:.7rem}.group-actions,.buttons{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.75rem}
-.chat{position:sticky;top:1rem}.transcript{max-height:24rem;overflow:auto;display:grid;gap:.55rem;margin:.65rem 0}
-.bubble{white-space:pre-wrap;overflow-wrap:anywhere;border-radius:.5rem;background:#efe5d6;padding:.65rem .75rem}
-.bubble.user{background:#e5e9dd;margin-left:1rem}.bubble strong{display:block;color:var(--dim);font-size:.77rem;margin-bottom:.2rem}
-.preview,pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}.preview{border-left:3px solid var(--red);padding:.5rem .75rem;margin:.75rem 0}
-.sheet-image{width:100%;height:auto;display:block;background:white}
-.sheet-toolbar{display:flex;gap:.45rem;flex-wrap:wrap;margin-bottom:.75rem}
-.sheet-toolbar button{min-width:2.6rem}
-.sheet-toolbar button[aria-pressed=false]{background:transparent;color:var(--red)}
-.sheet-panel{padding:.8rem} .sheet-panel img{border:1px solid var(--line);border-radius:.15rem}
-.field-editor>summary{color:var(--red)} .field-editor .groups{margin-top:.65rem}
-@media(min-width:621px) and (max-width:980px){.chat{order:initial}}
-@media(max-width:620px){.character-layout>div{order:-2}}
-@media(max-width:980px){.shell{grid-template-columns:12rem minmax(0,1fr)}.character-layout{grid-template-columns:1fr}.chat{position:static;order:-1}}
-@media(max-width:620px){.shell{display:block}nav{padding:.65rem .8rem}nav h2{margin:.15rem .4rem .4rem}nav h3{margin:.45rem .4rem .15rem}nav a{display:inline-block;width:auto;margin:.1rem;padding:.5rem .6rem}nav button.secondary{width:auto}dl{grid-template-columns:1fr 1.3fr}}
+:root {
+  color-scheme: dark;
+  --bg: #101117; --side: #15151d; --surface: #1b1c25; --raised: #232431;
+  --line: #333440; --text: #f3efe6; --muted: #aeaeba; --gold: #efc783;
+  --gold-dark: #211a12; --violet: #c2b2f3; --danger: #ffc0b7;
+  font: 16px/1.55 system-ui, sans-serif;
+}
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--text) }
+[hidden] { display: none !important }
+a { color: inherit }
+button, input, textarea { font: inherit }
+button { cursor: pointer; border: 1px solid transparent; border-radius: .55rem; padding: .56rem .9rem; font-weight: 680; background: var(--gold); color: var(--gold-dark) }
+button:hover { filter: brightness(1.09) }
+button.secondary { background: transparent; color: var(--text); border-color: var(--line) }
+:focus-visible { outline: 2px solid var(--violet); outline-offset: 3px }
+input, textarea { width: 100%; background: #13141b; border: 1px solid var(--line); border-radius: .55rem; color: var(--text); padding: .72rem .85rem }
+textarea { min-height: 3.8rem; resize: vertical }
+label { display: block; font-size: .9rem; color: var(--muted); font-weight: 600; margin: .55rem 0 .4rem }
+h1, h2 { font-family: Georgia, serif; margin: 0; font-weight: 500; letter-spacing: -.025em }
+h1 { font-size: clamp(2.1rem, 4vw, 3.8rem); line-height: 1.08 }
+h2 { font-size: 1.36rem }
+p { margin: .5rem 0 1rem }
+.brand { display: flex; align-items: center; gap: .6rem; color: var(--text); font: 500 clamp(1.05rem,2vw,1.42rem) Georgia, serif; white-space: nowrap }
+.brand img { width: 2.4rem; height: 2.4rem; object-fit: contain }
+.brand em { color: var(--gold); font-style: normal }
+.shell { display: grid; grid-template-columns: 15.75rem minmax(0, 1fr); min-height: 100vh }
+.sidebar { position: sticky; top: 0; height: 100vh; overflow: auto; padding: 1.25rem 1rem; background: var(--side); border-right: 1px solid var(--line) }
+.sidebar .brand { margin: .3rem .1rem 2rem }
+.sidebar a { display: flex; align-items: center; text-decoration: none; padding: .58rem .7rem; border-radius: .5rem; border: 1px solid transparent; color: var(--muted) }
+.sidebar a:hover { color: var(--text); background: var(--raised) }
+.sidebar a[aria-current=page] { color: var(--gold); border-color: #514430; background: #2b261f }
+.sidebar h3 { margin: 1.45rem .7rem .35rem; font: 680 .72rem/1.4 system-ui; color: var(--muted); text-transform: uppercase; letter-spacing: .13em }
+.sidebar #add-toggle { margin-top: .55rem; width: 100%; text-align: left; font-size: .85rem }
+#new-character { padding: .32rem }
+#new-character button { margin-top: .5rem }
+main { width: 100%; max-width: 103rem; margin-inline: auto; padding: clamp(1rem, 3.4vw, 3.25rem) }
+#login { width: min(91%, 29rem); margin: 13vh auto; border: 1px solid var(--line); background: var(--surface); padding: 2rem; border-radius: .85rem }
+#login .brand { margin-bottom: 1.3rem; font-size: 1.75rem }
+#login button { margin-top: .8rem }
+#status, #login-error { color: var(--danger); margin: 0 0 .8rem; font-size: .92rem }
+#status:empty, #login-error:empty { display: none }
+.header { margin-bottom: 1.4rem }
+.header p, .meta { color: var(--muted); margin: .45rem 0 0 }
+.header-line { display: flex; justify-content: space-between; align-items: end; gap: .8rem; flex-wrap: wrap }
+#general { max-width: 58rem; margin-inline: auto }
+.panel { border: 1px solid var(--line); border-radius: .85rem; background: var(--surface); padding: 1rem; margin-bottom: 1rem }
+.conversation { background: linear-gradient(150deg,#1d1e29 0%,var(--surface) 48%) }
+.empty-chat { color: var(--muted); padding: 1.4rem .3rem; border-bottom: 1px solid var(--line); margin-bottom: .85rem }
+.empty-chat p { margin: 0 0 .7rem }
+.composer button { margin-top: .45rem }
+.roster-heading { margin-top: 1.7rem }
+.roster { display: grid; grid-template-columns: repeat(auto-fit,minmax(12rem,1fr)); gap: .65rem; margin: .7rem 0 }
+.roster a { background: var(--side); border: 1px solid var(--line); padding: .65rem .8rem; border-radius: .55rem; text-decoration: none }
+.roster a:hover { border-color: var(--gold) }
+.roster b { display: block; color: var(--text) }.roster small { color: var(--muted) }
+.character-layout { display: grid; grid-template-columns: minmax(0,1.7fr) minmax(17rem,1fr); gap: 1rem; align-items: start }
+.character-layout > div, .chat { min-width: 0 }
+.chat { position: sticky; top: 1rem }
+.transcript { display: grid; gap: .75rem; overflow: auto; max-height: 55vh; margin-bottom: .75rem; scrollbar-color: #4b4b59 transparent }
+.transcript:empty { display: none }
+.bubble { padding: .75rem .9rem; background: #22232e; border: 1px solid var(--line); border-radius: .65rem; overflow-wrap: anywhere }
+.bubble.user { background: #30291f; border-color: #514430; margin-left: clamp(.5rem,5vw,3.8rem); white-space: pre-wrap }
+.bubble .speaker { display: block; color: var(--gold); font-size: .78rem; font-weight: 700; margin-bottom: .24rem }
+.bubble p { margin: .37rem 0 }
+.bubble blockquote { margin:.5rem 0; padding:.2rem .65rem; border-left:2px solid var(--gold); color:var(--muted) }
+.bubble h3 { font: 700 1rem/1.4 system-ui; margin: .65rem 0 .35rem }
+.bubble ul, .bubble ol { margin: .35rem 0; padding-left: 1.45rem }
+.bubble code { background: #121319; padding: .09rem .27rem; border-radius: .2rem }
+.bubble .cit { color: var(--violet); white-space: nowrap; text-decoration: underline; text-underline-offset: .15em }
+.evidence { border-top: 1px solid var(--line); margin-top: .6rem; color: var(--muted); font-size: .88rem }
+.evidence pre { background: #161720; padding: .65rem; border-radius: .35rem }
+summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
+.groups details { padding: .3rem .7rem; border: 1px solid var(--line); border-radius: .45rem; margin: .55rem 0 }
+dl { display: grid; grid-template-columns: minmax(7rem,1fr) minmax(0,1.7fr); gap: .5rem .75rem; margin: .42rem 0 .8rem }
+dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere }
+.buttons,.group-actions,.sheet-toolbar { display: flex; flex-wrap: wrap; gap: .46rem; margin: .55rem 0 }
+.sheet-toolbar button[aria-pressed=false] { background: transparent; border-color: var(--line); color: var(--muted) }
+.sheet-image { display: block; width: 100%; height: auto; background: white; border-radius: .24rem }
+.sheet-panel { padding: .7rem }
+.preview, pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere }
+.preview { border-left: 3px solid var(--gold); background: #25232a; padding: .55rem .75rem; margin-top: .7rem }
+@media (max-width: 960px) {
+  .shell { grid-template-columns: 12.75rem minmax(0,1fr) }
+  .character-layout { grid-template-columns: minmax(0,1fr) }
+  .chat { position: static }
+}
+@media (max-width: 640px) {
+  .shell { display: block }
+  .sidebar { position: static; height: auto; padding: .65rem .8rem; border-right: 0; border-bottom: 1px solid var(--line) }
+  .sidebar .brand { margin: 0 0 .45rem }
+  .sidebar a { display: inline-flex; margin-right: .25rem; padding: .35rem .55rem }
+  .sidebar h3 { margin: .6rem .5rem .12rem }
+  .sidebar #add-toggle { width: auto; padding: .34rem .55rem }
+  dl { grid-template-columns: 1fr 1.2fr }
+  .transcript { max-height: 48vh }
+}
 </style>
 </head>
 <body>
 <form id="login">
-<h1>Mordenkainen.ai</h1>
+<h1><span class="brand"><img src="/brand.png" alt="" width="38" height="38"><span>Mordenkainen<em>.ai</em></span></span></h1>
 <label for="pin">Campaign access code</label><input id="pin" inputmode="numeric" type="password" required>
 <button>Sign in</button><p id="login-error" role="status"></p>
 </form>
 <div id="workspace" class="shell" hidden>
-<nav aria-label="Campaign menu">
-<h2>Mordenkainen.ai</h2>
+<nav class="sidebar" aria-label="Campaign menu">
+<span class="brand"><img src="/brand.png" alt="" width="38" height="38"><span>Mordenkainen<em>.ai</em></span></span>
 <a id="general-link" href="#questions">Campaign questions</a>
 <h3>Characters</h3><div id="nav-characters"></div>
 <button class="secondary" id="add-toggle" type="button">Add character</button>
@@ -65,17 +125,29 @@ dl{margin:.4rem 0 .75rem;display:grid;grid-template-columns:minmax(7rem,1fr) min
 <main>
 <p id="status" role="status"></p>
 <div id="general">
-<header class="header"><h1>Campaign questions</h1><p id="index-status"></p></header>
-<div id="roster" class="roster"></div>
-<div class="panel">
-<form id="general-form">
-<label for="question">Ask about manuals, house rules, or characters</label>
-<textarea id="question" maxlength="1000" placeholder="How long does Mage Hand last?"></textarea>
-<button>Ask the sources</button>
-</form>
-<div id="general-chat" class="transcript" aria-live="polite"></div>
-<details id="evidence" hidden><summary>Retrieved passages</summary><div id="sources"></div></details>
+<header class="header">
+<div class="header-line">
+<h1>Campaign questions</h1>
+<button id="new-conversation" class="secondary" type="button" hidden>New chat</button>
 </div>
+<p id="index-status" hidden></p>
+</header>
+<section class="panel conversation" aria-label="Conversation">
+<div id="empty-chat" class="empty-chat">
+<p>Ask about manuals, house rules, or characters.</p>
+<button id="example-question" class="secondary" type="button">How long does Mage Hand last?</button>
+</div>
+<div id="general-chat" class="transcript" aria-live="polite"></div>
+<form id="general-form" class="composer">
+<label for="question">Message</label>
+<textarea id="question" maxlength="1000" placeholder="Ask a question or continue the conversation…"></textarea>
+<button>Send</button>
+</form>
+</section>
+<section id="party" hidden>
+<h2 class="roster-heading">Campaign characters</h2>
+<div id="roster" class="roster"></div>
+</section>
 </div>
 <div id="character" hidden>
 <header class="header"><h1 id="character-name"></h1><p id="character-class"></p></header>
@@ -112,8 +184,9 @@ dl{margin:.4rem 0 .75rem;display:grid;grid-template-columns:minmax(7rem,1fr) min
 </div>
 <script>
 const el = id => document.getElementById(id);
+const labels = {"you": "You", "assistant": "Assistant", "sources": "Sources consulted", "pdfPage": "PDF page", "rules": "House rules"};
 let code = sessionStorage.getItem('dnd-code') || '';
-let state, pending, editing, turns = [], busy = false, renderedId;
+let state, pending, editing, turns = [], generalTurns = [], busy = false, renderedId;
 let sheetObject, requestedImage, imageReady;
 let sheetPage = 1;
 const groupNames = new Map();
@@ -162,6 +235,7 @@ function characterLink(character, card = false) {
 }
 function renderMenu() {
   el('nav-characters').replaceChildren(...state.characters.map(character => characterLink(character)));
+  el('party').hidden = !state.characters.length;
   el('roster').replaceChildren(...state.characters.map(character => characterLink(character, true)));
   if (active()) el('general-link').removeAttribute('aria-current');
   else el('general-link').setAttribute('aria-current', 'page');
@@ -303,17 +377,103 @@ async function refresh(force = false) {
   const next = await api('state');
   const changed = !state || JSON.stringify(state.characters) !== JSON.stringify(next.characters) || state.passages !== next.passages;
   state = next;
-  el('index-status').textContent = next.passages
-    ? next.passages + ' indexed passages · ' + next.model
-    : 'No manual index yet. Character sheets are available.';
+  el('index-status').hidden = Boolean(next.passages);
+  el('index-status').textContent = "Manuals are not available yet. You can ask about characters and house rules.";
   if (changed || force) renderRoute(force);
   sessionStorage.setItem('dnd-code', code);
   el('login').hidden = true;
   el('workspace').hidden = false;
 }
-function bubble(container, role, text) {
+let messageNumber = 0;
+function inlineMarkdown(parent, content, citations) {
+  const tokens = /\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*|_([^_\n]+)_|`([^`\n]+)`|\[(?:id:\s*)?(\d+)\]/gi;
+  let cursor = 0;
+  for (const match of content.matchAll(tokens)) {
+    parent.append(document.createTextNode(content.slice(cursor, match.index)));
+    const [, bold, boldAlt, italic, italicAlt, codeText, id] = match;
+    if (bold || boldAlt) parent.append(make('strong', bold || boldAlt));
+    else if (italic || italicAlt) parent.append(make('em', italic || italicAlt));
+    else if (codeText) parent.append(make('code', codeText));
+    else if (citations.has(Number(id))) {
+      const entry = citations.get(Number(id));
+      const link = make('a', '[' + id + ']', 'cit');
+      link.href = '#' + entry.node.id;
+      link.onclick = event => {
+        event.preventDefault();
+        entry.details.open = true;
+        entry.node.scrollIntoView({block: 'nearest'});
+        entry.node.focus({preventScroll: true});
+      };
+      parent.append(link);
+    } else parent.append(document.createTextNode(match[0]));
+    cursor = match.index + match[0].length;
+  }
+  parent.append(document.createTextNode(content.slice(cursor)));
+}
+function renderMarkdown(content, citations) {
+  const body = make('div');
+  let list, paragraph;
+  for (const line of content.split(/\r?\n/)) {
+    const item = line.match(/^\s*(?:([-*+])|(\d+)[.)])\s+(.+)$/);
+    if (item) {
+      paragraph = undefined;
+      const tag = item[2] ? 'ol' : 'ul';
+      if (list?.localName !== tag) {
+        list = make(tag);
+        if (item[2]) list.start = Number(item[2]);
+        body.append(list);
+      }
+      const node = make('li');
+      inlineMarkdown(node, item[3], citations);
+      list.append(node);
+      continue;
+    }
+    list = undefined;
+    if (!line.trim()) { paragraph = undefined; continue; }
+    if (line.startsWith('> ')) {
+      const quote = make('blockquote');
+      inlineMarkdown(quote, line.slice(2), citations);
+      body.append(quote);
+      paragraph = undefined;
+      continue;
+    }
+    const heading = line.match(/^#{1,6}\s+(.+)/);
+    if (heading) {
+      const node = make('h3');
+      inlineMarkdown(node, heading[1], citations);
+      body.append(node);
+      paragraph = undefined;
+      continue;
+    }
+    if (!paragraph) {
+      paragraph = make('p');
+      body.append(paragraph);
+    } else paragraph.append(make('br'));
+    inlineMarkdown(paragraph, line, citations);
+  }
+  return body;
+}
+function bubble(container, role, text, response) {
   const node = make('div', undefined, 'bubble ' + role);
-  node.append(make('strong', role === 'user' ? 'You' : 'Assistant'), make('div', text));
+  const title = make('span', role === 'user' ? labels.you : labels.assistant, 'speaker');
+  node.append(title);
+  if (role === 'user') node.append(make('div', text));
+  else {
+    const citations = new Map();
+    const details = make('details', undefined, 'evidence');
+    details.append(make('summary', labels.sources));
+    const sequence = ++messageNumber;
+    for (const source of response?.sources || []) {
+      const entry = make('pre', '[' + source.id + '] ' + source.source + ' · ' + labels.pdfPage + ' ' + source.page + '\n' + source.body);
+      entry.id = 'source-' + sequence + '-' + source.id;
+      entry.tabIndex = -1;
+      citations.set(Number(source.id), {node: entry, details});
+      details.append(entry);
+    }
+    if (response?.rules) details.append(make('pre', labels.rules + '\n' + response.rules));
+    node.append(renderMarkdown(text, citations));
+    if (details.children.length > 1) node.append(details);
+  }
   container.append(node);
   container.scrollTop = container.scrollHeight;
 }
@@ -373,20 +533,33 @@ el('new-character').onsubmit = event => {
     await refresh(true);
   });
 };
+el('example-question').onclick = () => {
+  el('question').value = el('example-question').textContent;
+  el('question').focus();
+};
+el('new-conversation').onclick = () => {
+  if (busy) return;
+  generalTurns = [];
+  el('general-chat').replaceChildren();
+  el('empty-chat').hidden = false;
+  el('new-conversation').hidden = true;
+  el('question').value = '';
+  el('question').focus();
+};
 el('general-form').onsubmit = event => {
   event.preventDefault();
   run(async () => {
     const text = el('question').value.trim();
-    if (!text) throw new Error('Enter a question.');
-    const data = await api('ask', {text});
+    if (!text) throw new Error("Enter a question.");
+    const data = await api('ask', {text, history: generalTurns.slice(-6)});
+    generalTurns = [...generalTurns.slice(-4), {role: 'user', text}, {role: 'assistant', text: data.answer.slice(0, 1800)}];
+    el('empty-chat').hidden = true;
+    el('new-conversation').hidden = false;
     bubble(el('general-chat'), 'user', text);
-    bubble(el('general-chat'), 'assistant', data.answer);
+    bubble(el('general-chat'), 'assistant', data.answer, data);
     el('question').value = '';
-    const evidence = data.sources.map(source => '[' + source.id + '] ' + source.source + ', PDF page ' + source.page + '\n' + source.body);
-    if (data.rules) evidence.push('House rules\n' + data.rules);
-    el('sources').replaceChildren(...evidence.map(text => make('pre', text)));
-    el('evidence').hidden = !evidence.length;
-  }, 'Searching campaign sources…');
+    el('question').focus();
+  }, "Searching campaign sources…");
 };
 el('sheet-form').onsubmit = event => {
   event.preventDefault();
