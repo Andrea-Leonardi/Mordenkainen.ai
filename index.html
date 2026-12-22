@@ -475,7 +475,7 @@ function bubble(container, role, text, response) {
     details.append(make('summary', labels.sources));
     const sequence = ++messageNumber;
     for (const source of response?.sources || []) {
-      const entry = make('pre', '[' + source.id + '] ' + source.source + ' · ' + labels.pdfPage + ' ' + source.page + '\n' + source.body);
+      const entry = make('pre', '[' + source.id + '] ' + source.source + ' · ' + labels.pdfPage + ' ' + source.page + (source.end_page > source.page ? '–' + source.end_page : '') + '\n' + source.body);
       entry.id = 'source-' + sequence + '-' + source.id;
       entry.tabIndex = -1;
       citations.set(Number(source.id), {node: entry, details});

@@ -43,7 +43,7 @@ python ocr.py
 python app.py --index
 ```
 
-The first OCR run downloads PaddleOCR models. Set `OCR_LANGUAGE` in `.env` to match your manuals. OCR runs locally, detects page layout and tables, and can resume from saved checkpoints. To try one page first, use `python ocr.py --manual "Example Handbook" --page 10`, where the manual argument is the PDF filename without its extension. If you replace a PDF or change OCR language, clear its corresponding checkpoint folder before rerunning OCR. Rebuilding the index preserves character sheets. Inspect the PDF when a scan makes a modifier or dice expression ambiguous.
+The first OCR run downloads PaddleOCR models. Set `OCR_LANGUAGE` in `.env` to match your manuals. OCR runs locally, detects page layout and tables, and can resume from saved checkpoints. To try one page first, use `python ocr.py --manual "Example Handbook" --page 10`, where the manual argument is the PDF filename without its extension. If you replace a PDF or change OCR language, clear its corresponding checkpoint folder before rerunning OCR. Rebuilding the index preserves character sheets and extracts complete spell entries where the OCR identifies an entry boundary. Inspect the PDF when a scan makes a modifier or dice expression ambiguous.
 
 ## Configuration
 
