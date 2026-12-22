@@ -108,13 +108,7 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 .compose-bar:focus-within { border-color:var(--violet) }
 .compose-bar textarea { flex:1; min-width:0; min-height:2.55rem; max-height:9rem; resize:none; padding:.55rem .65rem; border:0; background:transparent; outline:none }
 .compose-actions { display:flex; flex:none; gap:.28rem; align-items:center }
-.composer .voice-button,.composer .send-button { display:grid; place-items:center; width:2.5rem; height:2.5rem; padding:0; margin:0; border-radius:.72rem }
-.composer .voice-button { background:var(--raised); color:var(--violet); border:1px solid var(--line) }
-.composer .voice-button.recording { color:var(--danger); border-color:var(--danger) }
 .composer .send-button { font-size:1.35rem; line-height:1 }
-.mic-icon { position:relative; display:block; width:.48rem; height:.85rem; border:1.5px solid currentColor; border-radius:.5rem; transform:translateY(-.1rem) }
-.mic-icon::before { content:''; position:absolute; left:50%; top:.25rem; width:.84rem; height:.71rem; transform:translateX(-50%); border:1.5px solid currentColor; border-top:0; border-radius:0 0 .45rem .45rem }
-.mic-icon::after { content:''; position:absolute; top:.98rem; left:50%; width:1.5px; height:.24rem; background:currentColor }
 .sheet-chat-title { display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap; margin-bottom:.7rem }
 </style>
 </head>
@@ -152,8 +146,6 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 <div class="compose-bar">
 <textarea id="question" maxlength="1000" rows="1" enterkeyhint="send" placeholder="Ask your campaign…"></textarea>
 <div class="compose-actions">
-<input id="question-audio" type="file" accept="audio/*,.wav,.m4a,.mp3,.ogg,.webm,.aac,.mp4" capture="user" hidden>
-<button type="button" class="voice-button" id="question-voice" aria-pressed="false" aria-label="Record or upload voice" title="Record or upload voice"><span class="mic-icon" aria-hidden="true"></span></button>
 <button type="submit" class="send-button" aria-label="Send message" title="Send message"><span aria-hidden="true">↑</span></button>
 </div>
 </div>
@@ -187,8 +179,6 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 <div class="compose-bar">
 <textarea id="request" maxlength="1000" rows="1" enterkeyhint="send" placeholder="What would you like to update?"></textarea>
 <div class="compose-actions">
-<input id="request-audio" type="file" accept="audio/*,.wav,.m4a,.mp3,.ogg,.webm,.aac,.mp4" capture="user" hidden>
-<button type="button" class="voice-button" id="request-voice" aria-pressed="false" aria-label="Record or upload voice" title="Record or upload voice"><span class="mic-icon" aria-hidden="true"></span></button>
 <button type="submit" class="send-button" aria-label="Send message" title="Send message"><span aria-hidden="true">↑</span></button>
 </div>
 </div>
@@ -565,7 +555,6 @@ el('new-conversation').onclick = () => {
 el('general-form').onsubmit = event => {
   event.preventDefault();
   run(async () => {
-    if (voiceSession) return;
     const text = el('question').value.trim();
     if (!text) throw new Error("Enter a question.");
     const data = await api('ask', {text, history: generalTurns.slice(-6)});
@@ -581,7 +570,6 @@ el('sheet-form').onsubmit = event => {
   event.preventDefault();
   run(async () => {
     const character = active();
-    if (voiceSession) return;
     const text = el('request').value.trim();
     if (!text) throw new Error('Enter a request.');
     clearProposal();
@@ -605,118 +593,33 @@ el('save').onclick = () => run(async () => {
   await api('save', {after: proposal.after, token: proposal.token});
   editing = undefined;
   clearProposal();
-  bubble(el('sheet-chat'), 'assistant', 'Sheet updated.');
+  const summary = Object.entries(proposal.changes).map(([field, change]) =>
+    formatChange(state.fields[field].label, change)
+  );
+  if (proposal.notice) summary.push(proposal.notice);
+  bubble(el('sheet-chat'), 'assistant', summary.join('\n'));
   await refresh();
 });
 el('cancel').onclick = clearProposal;
 el('reset-chat').onclick = resetChat;
-window.addEventListener('hashchange', () => { stopVoice(true); if (state) renderRoute(true); });
+window.addEventListener('hashchange', () => { if (state) renderRoute(true); });
 setInterval(() => {
   if (!busy && !el('workspace').hidden && document.visibilityState === 'visible') refresh().catch(() => {});
 }, 3000);
-const voiceLabels = {"start": "Record or upload voice", "stop": "Stop and transcribe", "file": "Choose an audio file on this address. Browser recording requires HTTPS.", "recording": "Recording. Press the microphone to finish.", "transcribing": "Transcribing locally…", "permission": "Microphone unavailable. Check browser permissions.", "tooLarge": "The recording exceeds 8 MB.", "noSpeech": "No speech detected."};
-let voiceSession;
-function stopVoice(discard = false) {
-  if (!voiceSession) return;
-  voiceSession.discard = discard;
-  if (voiceSession.recorder.state !== 'inactive') voiceSession.recorder.stop();
-}
-function recordingLabel(button, recording) {
-  button.classList.toggle('recording', recording);
-  button.setAttribute('aria-pressed', String(recording));
-  const label = recording ? voiceLabels.stop : voiceLabels.start;
-  button.setAttribute('aria-label', label);
-  button.title = label;
-}
-async function transcribeAudio(blob, input) {
-  if (!blob.size) return;
-  if (blob.size > 8 * 1024 * 1024) throw new Error(voiceLabels.tooLarge);
-  const response = await fetch('/api/transcribe', {
-    method: 'POST',
-    headers: {'Authorization': 'Bearer ' + code, 'Content-Type': blob.type || 'application/octet-stream'},
-    body: blob,
+for (const id of ['question', 'request']) {
+  const input = el(id);
+  input.addEventListener('input', () => sizeComposer(input));
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      input.form.requestSubmit();
+    }
   });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error);
-  if (!result.text) throw new Error(voiceLabels.noSpeech);
-  if (input.closest('[hidden]')) return;
-  const combined = [input.value.trim(), result.text.trim()].filter(Boolean).join(' ');
-  input.value = combined.slice(0, input.maxLength);
-  sizeComposer(input);
-  input.focus();
 }
 function sizeComposer(input) {
   input.style.height = 'auto';
   input.style.height = Math.min(input.scrollHeight, 144) + 'px';
 }
-function setupComposer(input, button, picker) {
-  input.addEventListener('input', () => sizeComposer(input));
-  input.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !voiceSession) {
-      event.preventDefault();
-      input.form.requestSubmit();
-    }
-  });
-  picker.onchange = () => {
-    const file = picker.files[0];
-    picker.value = '';
-    if (file) run(() => transcribeAudio(file, input), voiceLabels.transcribing);
-  };
-  button.onclick = async () => {
-    if (busy) return;
-    if (voiceSession) {
-      if (voiceSession.button === button) stopVoice();
-      return;
-    }
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder !== 'function') {
-      el('status').textContent = voiceLabels.file;
-      picker.click();
-      return;
-    }
-    button.disabled = true;
-    let stream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({audio: true});
-      if (input.closest('[hidden]')) {
-        stream.getTracks().forEach(track => track.stop());
-        return;
-      }
-      const recorder = new MediaRecorder(stream);
-      const session = {recorder, button, discard: false};
-      const chunks = [];
-      voiceSession = session;
-      recorder.addEventListener('dataavailable', event => { if (event.data.size) chunks.push(event.data); });
-      recorder.addEventListener('stop', () => {
-        clearTimeout(session.timer);
-        stream.getTracks().forEach(track => track.stop());
-        if (voiceSession === session) voiceSession = undefined;
-        recordingLabel(button, false);
-        if (!session.discard) {
-          const audio = new Blob(chunks, {type: recorder.mimeType || chunks[0]?.type});
-          run(() => transcribeAudio(audio, input), voiceLabels.transcribing);
-        } else el('status').textContent = '';
-      }, {once: true});
-      recorder.addEventListener('error', () => {
-        session.discard = true;
-        stopVoice(true);
-      }, {once: true});
-      recorder.start();
-      recordingLabel(button, true);
-      el('status').textContent = voiceLabels.recording;
-      session.timer = setTimeout(() => stopVoice(), 60000);
-    } catch {
-      stream?.getTracks().forEach(track => track.stop());
-      voiceSession = undefined;
-      recordingLabel(button, false);
-      el('status').textContent = voiceLabels.permission;
-    } finally {
-      button.disabled = false;
-    }
-  };
-}
-setupComposer(el('question'), el('question-voice'), el('question-audio'));
-setupComposer(el('request'), el('request-voice'), el('request-audio'));
-
 if (code) run(() => refresh(true));
 </script>
 </body>

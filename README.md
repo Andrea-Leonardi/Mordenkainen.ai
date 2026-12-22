@@ -4,7 +4,7 @@ A local-first campaign assistant for D&D tables. Run it on a Windows PC, open it
 
 ## What you can do
 
-- **Ask campaign questions.** Search your own PDFs, consult house rules and character sheets, and inspect the retrieved passages with their PDF page numbers.
+- **Ask campaign questions.** Search your own PDFs and house rules, and inspect the retrieved passages with their PDF page numbers. Character sheets are consulted when explicitly requested.
 - **Manage character sheets.** Create a sheet, edit its fields directly, or ask the local model to change it in natural language. The app shows the proposed differences before saving. Open sheets refresh as other players update them.
 - **Use a familiar sheet layout.** Supply a compatible blank, three-page D&D 5e (2014) character sheet PDF to render live values on its artwork. The built-in form works immediately without a template.
 
@@ -44,20 +44,6 @@ python app.py --index
 ```
 
 The first OCR run downloads PaddleOCR models. Set `OCR_LANGUAGE` in `.env` to match your manuals. OCR runs locally, detects page layout and tables, and can resume from saved checkpoints. To try one page first, use `python ocr.py --manual "Example Handbook" --page 10`, where the manual argument is the PDF filename without its extension. If you replace a PDF or change OCR language, clear its corresponding checkpoint folder before rerunning OCR. Rebuilding the index preserves character sheets. Inspect the PDF when a scan makes a modifier or dice expression ambiguous.
-
-## Voice messages
-
-Install the optional transcription dependency inside the Conda environment:
-
-```powershell
-python -m pip install -r requirements-voice.txt
-```
-
-The microphone records on localhost or HTTPS after the browser grants access.
-On plain HTTP over Wi-Fi, the same button opens an audio-file picker. The server
-transcribes audio locally with Faster Whisper and places the text in the composer
-for review. The first transcription downloads the multilingual `base` model.
-Use `WHISPER_MODEL` in `.env` to select a different local model.
 
 ## Configuration
 
