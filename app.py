@@ -1190,7 +1190,7 @@ def resolve_think_value(think):
     return True
 
 
-def ollama_chat(messages, schema=None, tools=None, max_output=650, timeout=180, think=False):
+def ollama_chat(messages, schema=None, tools=None, max_output=650, timeout=180, think=False, on_token=None, on_thinking=None):
     think_val = resolve_think_value(think)
     effective_predict = max_output + 1800 if think_val else max_output
     headers = {
@@ -1206,10 +1206,11 @@ def ollama_chat(messages, schema=None, tools=None, max_output=650, timeout=180, 
     elif think_val is True:
         candidates.append(False)
 
+    want_stream = on_token is not None and schema is None
     last_error = None
     for current_think in candidates:
         payload = {
-            "model": MODEL, "stream": False, "think": current_think,
+            "model": MODEL, "stream": want_stream, "think": current_think,
             "options": {"num_ctx": CONTEXT, "num_predict": effective_predict if current_think else max_output, "temperature": 0.1},
             "messages": messages,
         }
@@ -1220,9 +1221,44 @@ def ollama_chat(messages, schema=None, tools=None, max_output=650, timeout=180, 
         req = urllib.request.Request(f"{OLLAMA_URL}/api/chat", json.dumps(payload).encode(), headers)
         try:
             with MODEL_LOCK, urllib.request.urlopen(req, timeout=timeout) as response:
-                msg = json.load(response)["message"]
-                if msg.get("thinking"):
-                    print(f"[think:{current_think}] {len(msg['thinking'])} chars", flush=True)
+                if not want_stream:
+                    msg = json.load(response)["message"]
+                    if msg.get("thinking"):
+                        print(f"[think:{current_think}] {len(msg['thinking'])} chars", flush=True)
+                    return msg
+                content_parts = []
+                thinking_len = 0
+                thinking_notified = False
+                tool_calls = []
+                for raw_line in response:
+                    line = raw_line.strip()
+                    if not line:
+                        continue
+                    try:
+                        chunk = json.loads(line)
+                    except ValueError:
+                        continue
+                    cmsg = chunk.get("message") or {}
+                    th = cmsg.get("thinking") or ""
+                    if th:
+                        thinking_len += len(th)
+                        if not thinking_notified and on_thinking:
+                            thinking_notified = True
+                            on_thinking()
+                    tc = cmsg.get("tool_calls") or []
+                    if tc:
+                        tool_calls.extend(tc)
+                    piece = cmsg.get("content") or ""
+                    if piece:
+                        content_parts.append(piece)
+                        on_token(piece)
+                    if chunk.get("done"):
+                        break
+                if thinking_len:
+                    print(f"[think:{current_think}] {thinking_len} chars (stream)", flush=True)
+                msg = {"role": "assistant", "content": "".join(content_parts)}
+                if tool_calls:
+                    msg["tool_calls"] = tool_calls
                 return msg
         except urllib.error.HTTPError as error:
             raw_err = error.read().decode("utf-8", errors="replace").strip()
@@ -1375,6 +1411,22 @@ QUESTION_SCHEMA = {
 }
 
 
+def needs_context_rewrite(question):
+    q = question.strip().casefold()
+    words = re.findall(r"[^\W\d_]+", q)
+    if len(words) <= 4:
+        return True
+    if re.match(r"^(?:e|ma|allora|invece|anche|quindi|però|pero|and|but|so|what about|how about)\b", q):
+        return True
+    if re.search(
+        r"\b(?:quello|quella|quelli|quelle|questo|questa|questi|queste|esso|essa|essi|esse|lui|lei|loro|"
+        r"it|its|them|they|that|this|those|these|he|she|him|her)\b",
+        q,
+    ):
+        return True
+    return False
+
+
 def question_context(question, history):
     if not isinstance(history, list) or len(history) > 24:
         raise ValueError('Invalid question history.')
@@ -1382,7 +1434,7 @@ def question_context(question, history):
         if (not isinstance(turn, dict) or turn.get("role") not in {"user", "assistant"}
                 or not isinstance(turn.get("text"), str) or len(turn["text"]) > 3000):
             raise ValueError('Invalid question history.')
-    if not history:
+    if not history or not needs_context_rewrite(question):
         return question
     raw = ask_model(
         "Rewrite the latest tabletop rules question as a standalone search question in the same language. "
@@ -1543,15 +1595,33 @@ def active_character_identity(campaign_id, role="player", character_id=None):
     with database() as db:
         if role == "player" and character_id is not None:
             row = db.execute(
-                "SELECT id, name, level, profile FROM characters WHERE id=? AND campaign_id=?",
+                "SELECT * FROM characters WHERE id=? AND campaign_id=?",
                 (character_id, campaign_id),
             ).fetchone()
             if not row:
                 return None, []
-            s = character_summary(row)
-            bits = [s["class_name"] and f"{s['class_name']} {s['level']}", s["subclass"], s["ancestry"]]
-            label = f"{s['name']} ({' · '.join(b for b in bits if b)})" if any(bits) else s["name"]
-            return {"name": s["name"], "summary": label}, []
+            char = character_data(row)
+            f = char["fields"]
+            bits = [f["class_name"] and f"{f['class_name']} {f['level']}", f["subclass"], f["ancestry"]]
+            label = f"{f['name']} ({' · '.join(b for b in bits if b)})" if any(bits) else f["name"]
+            quick = {
+                "name": f["name"],
+                "class": " ".join(filter(None, (f["class_name"], str(f["level"]), f"({f['subclass']})" if f["subclass"] else ""))),
+                "ac": f["armor_class"],
+                "hp": f"{f['hp']}/{f['max_hp']}" + (f" (+{f['temp_hp']} temp)" if f["temp_hp"] else ""),
+            }
+            for k in ("attacks", "spell_dc", "spell_attack", "cantrips", "prepared_spells", "known_spells", "rituals"):
+                if f.get(k) not in ("", 0, None):
+                    quick[k] = f[k]
+            slots = {}
+            for used_k, tot_k in SLOT_LIMITS:
+                tot = f.get(tot_k, 0)
+                if tot > 0:
+                    lvl = used_k.split("_")[1]
+                    slots[f"L{lvl}"] = f"{tot - f.get(used_k, 0)}/{tot}"
+            if slots:
+                quick["spell_slots_remaining"] = slots
+            return {"name": f["name"], "summary": label, "quick": quick}, []
         rows = db.execute(
             "SELECT id, name, level, profile FROM characters WHERE campaign_id=? ORDER BY name",
             (campaign_id,),
@@ -1564,11 +1634,15 @@ def active_character_identity(campaign_id, role="player", character_id=None):
     return None, party
 
 
-def answer(question, history=None, campaign_id=1, role="player", character_id=None):
+def answer(question, history=None, campaign_id=1, role="player", character_id=None, on_event=None):
+    def emit(event):
+        if on_event:
+            on_event(event)
+
     history = [] if history is None else history
     campaign = get_campaign(campaign_id)
     standalone = question_context(question, history)
-    sources = retrieve(standalone, campaign_id=campaign_id, role=role)
+    sources = retrieve(standalone, campaign_id=campaign_id, role=role, limit=5)
     direct_spell = bool(sources and "end_page" in sources[0])
     focus = ""
     if direct_spell and re.search(r"\b(?:come funziona|cosa fa|what does|how does)\b", question.casefold()):
@@ -1641,12 +1715,14 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
     initial_images = []
     initial_image_labels = []
     visual_count = 0
+    q_words = set(re.findall(r"[^\W\d_]+", standalone.lower()))
+    wants_table_vision = bool(q_words & TABLE_INTENT_WORDS)
     for i, item in enumerate(sources, 1):
-        limit_len = 3500 if "end_page" in item else 2200 if i == 1 else 1500
+        limit_len = 3000 if "end_page" in item else 1700 if i == 1 else 1050
         is_table = bool(item.get("has_table"))
         auto_visual = False
         raw_doc_name = item.get("raw_source", item["source"])
-        if is_table and i <= 4 and visual_count < 1 and raw_doc_name.lower().endswith(".pdf"):
+        if is_table and wants_table_vision and i <= 4 and visual_count < 1 and raw_doc_name.lower().endswith(".pdf"):
             try:
                 rendered = render_manual_page_b64(raw_doc_name, item["page"], campaign_id=campaign_id, role=role)
                 sid = register_source(
@@ -1694,8 +1770,10 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
     elif active_char:
         role_note = (
             f" You are assisting the player controlling {active_char['summary']}. "
-            f"Whenever the user speaks in the first person (e.g. 'I', 'my', 'mi conviene', 'posso usare', 'i miei incantesimi/slot/soldi/oggetti'), "
-            f"they refer to {active_char['name']}: call get_character_sheet() to read their exact spells, slots, stats, proficiencies, and equipment before answering. "
+            f"Whenever the user speaks in the first person (e.g. 'I', 'my', 'mi conviene', 'posso usare', 'che incantesimi ho', 'i miei slot'), "
+            f"they refer to {active_char['name']}. Their quick combat/spell card is already provided in active_player_sheet_summary: "
+            "if that already answers the question (spells, cantrips, slots, attacks, AC, HP), answer immediately WITHOUT calling get_character_sheet(). "
+            "Call get_character_sheet() only when you need other fields (ability scores, skills, proficiencies, coins, equipment, features, backstory). "
             "Answer strictly using manuals, house rules, session notes, public campaign documents, and their own sheet."
         )
     else:
@@ -1716,7 +1794,7 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
         "answer_focus": focus,
     }
     if active_char:
-        initial_payload["active_player_character"] = active_char["summary"]
+        initial_payload["active_player_sheet_summary"] = active_char["quick"]
     elif party_roster:
         initial_payload["party_characters"] = party_roster
     if characters:
@@ -1736,25 +1814,36 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
         first_user_msg,
     ]
 
+    stream_token = (lambda piece: emit({"type": "token", "text": piece})) if on_event else None
+    stream_think = (lambda: emit({"type": "status", "stage": "thinking"})) if on_event else None
+
     response = ""
     if not can_use_tools:
-        response = ollama_chat(messages, max_output=750, think=None).get("content", "")
+        response = ollama_chat(
+            messages, max_output=750, think=None, on_token=stream_token, on_thinking=stream_think,
+        ).get("content", "")
     else:
         max_steps = 4
         tools_supported = True
         empty_after_think = False
         for _ in range(max_steps):
             try:
-                msg = ollama_chat(messages, tools=MANUAL_TOOLS if tools_supported else None, max_output=950, think=None)
+                msg = ollama_chat(
+                    messages, tools=MANUAL_TOOLS if tools_supported else None, max_output=950, think=None,
+                    on_token=stream_token, on_thinking=stream_think,
+                )
             except RuntimeError as error:
                 err_low = str(error).lower()
                 if tools_supported and "does not support tools" in err_low:
                     tools_supported = False
-                    msg = ollama_chat(messages, max_output=750, think=None)
+                    msg = ollama_chat(messages, max_output=750, think=None, on_token=stream_token, on_thinking=stream_think)
                 elif initial_images and ("vision" in err_low or "image" in err_low):
                     for m in messages:
                         m.pop("images", None)
-                    msg = ollama_chat(messages, tools=MANUAL_TOOLS if tools_supported else None, max_output=950, think=None)
+                    msg = ollama_chat(
+                        messages, tools=MANUAL_TOOLS if tools_supported else None, max_output=950, think=None,
+                        on_token=stream_token, on_thinking=stream_think,
+                    )
                 else:
                     raise
             tool_calls = msg.get("tool_calls") or []
@@ -1763,6 +1852,8 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
                 if not response.strip():
                     empty_after_think = True
                 break
+            if msg.get("content") and on_event:
+                emit({"type": "reset"})
             messages.append({
                 "role": "assistant",
                 "content": msg.get("content", ""),
@@ -1781,6 +1872,7 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
                 else:
                     args = raw_args if isinstance(raw_args, dict) else {}
                 print(f"[tool:{role}] {name}({args})", flush=True)
+                emit({"type": "status", "stage": name})
                 try:
                     if name == "search_manuals":
                         q = str(args.get("query", "")).strip()
@@ -1871,10 +1963,10 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
                     "images": [img_b64 for _, img_b64 in pending_images],
                 })
         if not response.strip() and not empty_after_think:
-            response = ollama_chat(messages, max_output=950, think=None).get("content", "")
+            response = ollama_chat(messages, max_output=950, think=None, on_token=stream_token, on_thinking=stream_think).get("content", "")
         if not response.strip():
             print("[think] empty response after thinking, retrying direct synthesis with think=False", flush=True)
-            response = ollama_chat(messages, max_output=950, think=False).get("content", "")
+            response = ollama_chat(messages, max_output=950, think=False, on_token=stream_token).get("content", "")
 
     response = clean_math_formatting(response)
     response = re.sub(
@@ -1884,7 +1976,9 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
     )
     if direct_spell and len(collected_sources) == 1 and "[1]" not in response:
         response = response.rstrip() + "\n\nSource: [1]."
-    return {"answer": response.strip(), "sources": collected_sources, "rules": rules, "index_status": index_status}
+    result = {"answer": response.strip(), "sources": collected_sources, "rules": rules, "index_status": index_status}
+    emit({"type": "done", **result})
+    return result
 
 
 def passages_available():
@@ -2944,6 +3038,38 @@ class Handler(BaseHTTPRequestHandler):
                     text, data.get("history"), campaign_id=campaign_id, role=role,
                     character_id=bound_char_id if role == "player" else None,
                 ))
+            elif self.path == "/api/ask/stream":
+                if role == "player" and bound_char_id is None:
+                    self.send({"error": "Select your character first."}, 403)
+                    return
+                text = data["text"].strip()
+                if not 0 < len(text) <= 1000:
+                    raise ValueError("Enter 1–1,000 characters.")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Accel-Buffering", "no")
+                self.send_header("Connection", "close")
+                self.end_headers()
+
+                def send_ndjson(event):
+                    line = (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8")
+                    self.wfile.write(line)
+                    self.wfile.flush()
+
+                try:
+                    answer(
+                        text, data.get("history"), campaign_id=campaign_id, role=role,
+                        character_id=bound_char_id if role == "player" else None,
+                        on_event=send_ndjson,
+                    )
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                except (ValueError, RuntimeError) as error:
+                    try:
+                        send_ndjson({"type": "error", "error": str(error)})
+                    except OSError:
+                        pass
             elif self.path == "/api/propose":
                 if not self.require_role(sess, "player"):
                     return

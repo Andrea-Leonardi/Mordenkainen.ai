@@ -228,6 +228,7 @@ main { width: 100%; max-width: 103rem; margin-inline: auto; padding: clamp(.9rem
 .bubble { padding: .75rem .9rem; background: #22232e; border: 1px solid var(--line); border-radius: .65rem; overflow-wrap: anywhere }
 .bubble.user { background: #30291f; border-color: #514430; margin-left: clamp(.5rem,5vw,3.8rem); white-space: pre-wrap }
 .bubble.thinking { color: var(--muted) }
+.stream-text { white-space: pre-wrap; overflow-wrap: anywhere }
 .thinking-row { display: inline-flex; align-items: center; gap: .5rem; font-size: .92rem }
 .thinking-dots { display: inline-flex; align-items: center; gap: .24rem }
 .thinking-dots i { display: block; width: .38rem; height: .38rem; border-radius: 50%; background: var(--gold); opacity: .35; animation: thinkPulse 1.2s infinite ease-in-out }
@@ -932,6 +933,9 @@ const I18N = {
     unloadedModelsMsg: names => `Freed local RAM/GPU: ${names.join(', ')}.`,
     nothingLoadedLocal: 'No model is currently loaded in local RAM/GPU.',
     modelAppliedUnloaded: names => `Active model updated (freed local RAM/GPU: ${names.join(', ')}).`,
+    stageThinking: 'Thinking…', stageSearch: 'Searching manuals & notes…',
+    stageReadPage: 'Reading manual page…', stageInspectImage: 'Inspecting PDF page image…',
+    stageReadSheet: 'Reading character sheet…',
   },
   it: {
     pinLabel: 'PIN della campagna', signIn: 'Entra',
@@ -1048,6 +1052,9 @@ const I18N = {
     unloadedModelsMsg: names => `Scaricati da RAM/GPU locale: ${names.join(', ')}.`,
     nothingLoadedLocal: 'Nessun modello attualmente caricato su RAM/GPU locale.',
     modelAppliedUnloaded: names => `Modello attivo aggiornato (scaricato da RAM/GPU locale: ${names.join(', ')}).`,
+    stageThinking: 'Sto ragionando…', stageSearch: 'Cerco nei manuali e negli appunti…',
+    stageReadPage: 'Leggo la pagina del manuale…', stageInspectImage: 'Ispeziono la tabella sul PDF…',
+    stageReadSheet: 'Consulto la scheda…',
   },
 };
 const IT_FIELDS = {
@@ -2860,6 +2867,15 @@ el('new-conversation').onclick = () => {
   el('question').value = ''; sizeComposer(el('question'));
   el('question').focus();
 };
+function stageLabel(stage) {
+  const d = t();
+  if (stage === 'thinking') return d.stageThinking;
+  if (stage === 'search_manuals') return d.stageSearch;
+  if (stage === 'read_page_text') return d.stageReadPage;
+  if (stage === 'inspect_page_image') return d.stageInspectImage;
+  if (stage === 'get_character_sheet') return d.stageReadSheet;
+  return d.searchingSources;
+}
 function thinkingBubble(container, label) {
   const node = make('div', undefined, 'bubble assistant thinking');
   node.append(make('span', t().assistant, 'speaker'));
@@ -2867,11 +2883,54 @@ function thinkingBubble(container, label) {
   const dots = make('span', undefined, 'thinking-dots');
   dots.setAttribute('aria-hidden', 'true');
   dots.append(make('i'), make('i'), make('i'));
-  row.append(dots, make('span', label));
+  const labelNode = make('span', label);
+  row.append(dots, labelNode);
   node.append(row);
+  node._setLabel = text => { labelNode.textContent = text; };
   container.append(node);
   container.scrollTop = container.scrollHeight;
   return node;
+}
+async function askStream(text, history, handlers) {
+  const headers = {'Content-Type': 'application/json'};
+  if (authToken) headers['Authorization'] = 'Bearer ' + authToken;
+  const response = await fetch('/api/ask/stream', {
+    method: 'POST', headers, cache: 'no-store',
+    body: JSON.stringify({text, history}),
+  });
+  if (!response.ok) {
+    if (response.status === 401) signOut(false);
+    let message = t().httpError(response.status);
+    try { message = (await response.json()).error || message; } catch {}
+    throw new Error(message);
+  }
+  if (!response.body || !response.body.getReader) {
+    return api('ask', {text, history});
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  let finalData = null;
+  while (true) {
+    const {value, done} = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, {stream: true});
+    let nl;
+    while ((nl = buf.indexOf('\n')) !== -1) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      let ev;
+      try { ev = JSON.parse(line); } catch { continue; }
+      if (ev.type === 'status' && handlers.onStatus) handlers.onStatus(ev.stage);
+      else if (ev.type === 'token' && handlers.onToken) handlers.onToken(ev.text || '');
+      else if (ev.type === 'reset' && handlers.onReset) handlers.onReset();
+      else if (ev.type === 'done') finalData = ev;
+      else if (ev.type === 'error') throw new Error(ev.error || t().httpError(500));
+    }
+  }
+  if (!finalData) throw new Error(t().httpError(500));
+  return finalData;
 }
 el('general-form').onsubmit = event => {
   event.preventDefault();
@@ -2881,14 +2940,37 @@ el('general-form').onsubmit = event => {
     const chat = el('general-chat');
     bubble(chat, 'user', text);
     el('question').value = ''; sizeComposer(el('question'));
-    const thinking = thinkingBubble(chat, t().searchingSources);
+    let liveNode = thinkingBubble(chat, t().searchingSources);
+    let streamBox = null;
+    let streamedText = '';
     try {
-      const data = await api('ask', {text, history: generalTurns.slice(-24)});
-      thinking.remove();
+      const data = await askStream(text, generalTurns.slice(-24), {
+        onStatus(stage) {
+          if (!streamBox && liveNode._setLabel) liveNode._setLabel(stageLabel(stage));
+        },
+        onToken(piece) {
+          if (!streamBox) {
+            liveNode.classList.remove('thinking');
+            streamBox = make('div', '', 'stream-text');
+            liveNode.replaceChildren(make('span', t().assistant, 'speaker'), streamBox);
+          }
+          streamedText += piece;
+          streamBox.textContent = streamedText;
+          chat.scrollTop = chat.scrollHeight;
+        },
+        onReset() {
+          streamedText = '';
+          streamBox = null;
+          const fresh = thinkingBubble(chat, t().searchingSources);
+          liveNode.replaceWith(fresh);
+          liveNode = fresh;
+        },
+      });
+      liveNode.remove();
       generalTurns = [...generalTurns.slice(-22), {role: 'user', text}, {role: 'assistant', text: data.answer.slice(0, 2500)}];
       bubble(chat, 'assistant', data.answer, data);
     } catch (error) {
-      thinking.remove();
+      liveNode.remove();
       throw error;
     }
     el('question').focus();
