@@ -36,26 +36,22 @@ p { margin: .5rem 0 1rem }
 .shell { display: flex; flex-direction: column; min-height: 100vh }
 .topbar {
   position: sticky; top: 0; z-index: 40;
-  display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+  display: grid; grid-template-columns: 2.5rem 1fr 2.5rem; align-items: center; gap: .5rem;
   min-height: 3.6rem; padding: .48rem clamp(.75rem, 2.2vw, 1.5rem);
   background: rgba(21, 21, 29, .92); backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
 }
-.topbar-left, .topbar-right { display: flex; align-items: center; gap: .55rem; min-width: 0 }
+.topbar-brand { justify-self: center }
 .icon-btn {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: 2.45rem; height: 2.45rem; padding: 0; border-radius: .55rem;
   background: transparent; color: var(--text); border: 1px solid var(--line);
 }
 .icon-btn:hover { background: var(--raised); border-color: #4b4c5e; filter: none }
-.topbar-context {
-  display: inline-flex; align-items: center; gap: .45rem; min-width: 0;
-  padding: .24rem .55rem; border-radius: .5rem; background: var(--surface); border: 1px solid var(--line);
-  cursor: pointer; color: var(--text); font-weight: 500;
-}
-.topbar-context:hover { border-color: #514430; background: var(--raised); filter: none }
-.topbar-camp {
-  font-size: .82rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 14rem;
+.drawer-foot {
+  margin-top: auto; padding: .85rem .4rem .2rem; border-top: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+  font-size: .88rem; color: var(--muted); font-weight: 550;
 }
 .drawer-backdrop {
   position: fixed; inset: 0; z-index: 55; background: rgba(7, 8, 12, .62); backdrop-filter: blur(2px);
@@ -231,7 +227,6 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
   .chat { position: static }
 }
 @media (max-width: 640px) {
-  .topbar-camp { display: none }
   .brand { font-size: 1.08rem }
   .brand img { width: 1.85rem; height: 1.85rem }
   dl { grid-template-columns: 1fr 1.2fr }
@@ -353,19 +348,11 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 </div>
 <div id="workspace" class="shell" hidden>
 <header class="topbar">
-<div class="topbar-left">
 <button type="button" id="menu-toggle" class="icon-btn" aria-expanded="false" aria-controls="nav-drawer" data-i18n-title="menuOpenLabel" aria-label="Open menu" title="Open menu">
 <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
 </button>
-<a href="#questions" class="brand"><img src="/brand.png" alt="" width="34" height="34"><span>Mordenkainen<em>.ai</em></span></a>
-</div>
-<div class="topbar-right">
-<button type="button" id="topbar-context" class="topbar-context">
-<span id="topbar-campaign" class="topbar-camp">—</span>
-<span id="topbar-role" class="role-badge">—</span>
-</button>
-<div class="lang-switch" role="group" aria-label="Language"><button type="button" data-lang="it">IT</button><button type="button" data-lang="en">EN</button></div>
-</div>
+<a href="#questions" class="brand topbar-brand"><img src="/brand.png" alt="" width="34" height="34"><span>Mordenkainen<em>.ai</em></span></a>
+<span aria-hidden="true"></span>
 </header>
 <div id="drawer-backdrop" class="drawer-backdrop" aria-hidden="true"></div>
 <nav id="nav-drawer" class="drawer" aria-label="Campaign menu">
@@ -409,6 +396,10 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 <small id="model-badge" class="nav-item-sub">—</small>
 </span>
 </a>
+<div class="drawer-foot">
+<span data-i18n="languageLabel">Language</span>
+<div class="lang-switch" role="group" aria-label="Language"><button type="button" data-lang="it">IT</button><button type="button" data-lang="en">EN</button></div>
+</div>
 </nav>
 <main>
 <p id="status" role="status"></p>
@@ -713,6 +704,7 @@ const I18N = {
     notesSearchPlaceholder: 'Search notes (e.g. Casimir, Kazak, tarots)…',
     notesMatchesCount: (n, tot) => n === 1 ? `1 matching session (of ${tot})` : `${n} matching sessions (of ${tot})`,
     notesNoMatches: q => `No session matches “${q}”.`,
+    languageLabel: 'Language',
   },
   it: {
     pinLabel: 'PIN della campagna', signIn: 'Entra',
@@ -788,6 +780,7 @@ const I18N = {
     notesSearchPlaceholder: 'Cerca negli appunti (es. Casimir, Kazak, tarocchi)…',
     notesMatchesCount: (n, tot) => n === 1 ? `1 sessione trovata (su ${tot})` : `${n} sessioni trovate (su ${tot})`,
     notesNoMatches: q => `Nessuna sessione contiene “${q}”.`,
+    languageLabel: 'Lingua',
   },
 };
 const IT_GROUPS = {
@@ -1040,8 +1033,7 @@ function renderRoleChrome() {
   const roleText = dm ? dict.roleDm : dict.rolePlayer;
   const roleCls = 'role-badge' + (dm ? ' dm' : '');
   el('sidebar-campaign-name').textContent = campName;
-  el('topbar-campaign').textContent = campName;
-  for (const id of ['sidebar-role-badge', 'topbar-role', 'nav-mode-pill']) {
+  for (const id of ['sidebar-role-badge', 'nav-mode-pill']) {
     const node = el(id);
     if (node) {
       node.textContent = roleText;
@@ -2442,10 +2434,6 @@ el('notes-search-clear').onclick = () => {
   el('notes-search').value = '';
   renderSessions();
   el('notes-search').focus();
-};
-el('topbar-context').onclick = () => {
-  el('nav-mode-toggle').open = true;
-  setDrawerOpen(true);
 };
 el('nav-drawer').addEventListener('click', event => {
   if (event.target.closest('a[href]')) setDrawerOpen(false);
