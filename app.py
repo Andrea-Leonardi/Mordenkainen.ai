@@ -197,12 +197,15 @@ def verify_session_token(auth_header):
         if not exists:
             return None
         bound_char_id = None
-        if parts[1] == "player" and cid > 0:
+        if parts[1] == "player":
+            if cid <= 0:
+                return None
             still_in = db.execute(
                 "SELECT 1 FROM characters WHERE id=? AND campaign_id=?", (cid, campaign_id),
             ).fetchone()
-            if still_in:
-                bound_char_id = cid
+            if not still_in:
+                return None
+            bound_char_id = cid
     return campaign_id, parts[1], bound_char_id
 
 
@@ -256,6 +259,7 @@ def initialize():
                 hp INTEGER NOT NULL DEFAULT 20,
                 max_hp INTEGER NOT NULL DEFAULT 20,
                 temp_hp INTEGER NOT NULL DEFAULT 0,
+                player_pin TEXT NOT NULL DEFAULT '',
                 profile TEXT NOT NULL DEFAULT '{}',
                 UNIQUE(campaign_id, name)
             );
@@ -264,6 +268,8 @@ def initialize():
         columns = {row["name"] for row in table_info}
         if "profile" not in columns:
             db.execute("ALTER TABLE characters ADD COLUMN profile TEXT NOT NULL DEFAULT '{}'")
+        if "player_pin" not in columns:
+            db.execute("ALTER TABLE characters ADD COLUMN player_pin TEXT NOT NULL DEFAULT ''")
         for field, default in (("hp", 20), ("max_hp", 20), ("temp_hp", 0)):
             if field not in columns:
                 db.execute(f"ALTER TABLE characters ADD COLUMN {field} INTEGER NOT NULL DEFAULT {default}")
@@ -284,11 +290,12 @@ def initialize():
                     hp INTEGER NOT NULL DEFAULT 20,
                     max_hp INTEGER NOT NULL DEFAULT 20,
                     temp_hp INTEGER NOT NULL DEFAULT 0,
+                    player_pin TEXT NOT NULL DEFAULT '',
                     profile TEXT NOT NULL DEFAULT '{}',
                     UNIQUE(campaign_id, name)
                 );
-                INSERT INTO characters_migrated(id, campaign_id, name, level, constitution, version, hp, max_hp, temp_hp, profile)
-                SELECT id, campaign_id, name, level, constitution, version, hp, max_hp, temp_hp, profile FROM characters;
+                INSERT INTO characters_migrated(id, campaign_id, name, level, constitution, version, hp, max_hp, temp_hp, player_pin, profile)
+                SELECT id, campaign_id, name, level, constitution, version, hp, max_hp, temp_hp, player_pin, profile FROM characters;
                 DROP TABLE characters;
                 ALTER TABLE characters_migrated RENAME TO characters;
             """)
@@ -307,6 +314,15 @@ def initialize():
         else:
             for row in existing_campaigns:
                 campaign_paths(row["slug"])
+        # Backfill per-character player_pin from campaign default when empty
+        db.execute("""
+            UPDATE characters
+            SET player_pin = COALESCE(
+                (SELECT c.player_pin FROM campaigns c WHERE c.id = characters.campaign_id),
+                ''
+            )
+            WHERE player_pin = '' AND campaign_id IS NOT NULL
+        """)
 
 
 def get_campaign(campaign_id):
@@ -320,7 +336,12 @@ def get_campaign(campaign_id):
 def list_campaigns_public():
     with database() as db:
         rows = db.execute("SELECT id, slug, name, created_at FROM campaigns ORDER BY id").fetchall()
-    return [dict(row) for row in rows]
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["characters"] = list_character_summaries(row["id"])
+        result.append(item)
+    return result
 
 
 def create_campaign(data):
@@ -361,22 +382,44 @@ def authenticate_campaign(data):
         raise ValueError("Select a campaign.") from error
     pin = str(data.get("pin") or "").strip()
     if not pin:
-        raise ValueError("Enter the access PIN.")
+        raise ValueError("Enter the password.")
     campaign = get_campaign(campaign_id)
-    role = None
-    if hmac.compare_digest(pin.encode("utf-8"), campaign["dm_pin"].encode("utf-8")):
-        role = "dm"
-    elif hmac.compare_digest(pin.encode("utf-8"), campaign["player_pin"].encode("utf-8")):
-        role = "player"
-    if not role:
-        return None
-    return {
-        "token": sign_session_token(campaign["id"], role),
-        "campaign_id": campaign["id"],
-        "campaign_name": campaign["name"],
-        "campaign_slug": campaign["slug"],
-        "role": role,
-    }
+    req_role = str(data.get("role") or "").strip().lower()
+    if req_role == "dm":
+        if not hmac.compare_digest(pin.encode("utf-8"), campaign["dm_pin"].encode("utf-8")):
+            return None
+        return {
+            "token": sign_session_token(campaign["id"], "dm"),
+            "campaign_id": campaign["id"],
+            "campaign_name": campaign["name"],
+            "campaign_slug": campaign["slug"],
+            "role": "dm",
+            "character_id": None,
+        }
+    if req_role == "player":
+        try:
+            cid = int(data.get("character_id"))
+        except (ValueError, TypeError) as error:
+            raise ValueError("Select your character.") from error
+        with database() as db:
+            row = db.execute(
+                "SELECT id, player_pin FROM characters WHERE id=? AND campaign_id=?",
+                (cid, campaign_id),
+            ).fetchone()
+        if row is None:
+            raise ValueError("Character not found in this campaign.")
+        expected_pin = (row["player_pin"] or campaign["player_pin"] or "").strip()
+        if not expected_pin or not hmac.compare_digest(pin.encode("utf-8"), expected_pin.encode("utf-8")):
+            return None
+        return {
+            "token": sign_session_token(campaign["id"], "player", cid),
+            "campaign_id": campaign["id"],
+            "campaign_name": campaign["name"],
+            "campaign_slug": campaign["slug"],
+            "role": "player",
+            "character_id": cid,
+        }
+    raise ValueError("Choose Player or Master.")
 
 
 def update_campaign_settings(campaign_id, data):
@@ -1631,11 +1674,14 @@ def passages_available():
         return db.execute("SELECT 1 FROM passages LIMIT 1").fetchone() is not None
 
 
-def character_data(row):
+def character_data(row, include_pin=False):
     fields = {key: meta["default"] for key, meta in FIELDS.items()}
     fields.update(json.loads(row["profile"]))
     fields.update({key: row[key] for key in CORE})
-    return {"id": row["id"], "version": row["version"], "fields": fields}
+    item = {"id": row["id"], "version": row["version"], "fields": fields}
+    if include_pin:
+        item["player_pin"] = row["player_pin"] if "player_pin" in row.keys() else ""
+    return item
 
 
 def character_context(character, question):
@@ -2451,14 +2497,36 @@ def select_player_character(campaign_id, character_id):
     return {"token": sign_session_token(campaign_id, "player", cid), "character_id": cid}
 
 
-def create_character(name, campaign_id=1):
+def set_character_pin(character_id, player_pin):
+    try:
+        cid = int(character_id)
+    except (ValueError, TypeError) as error:
+        raise ValueError("Invalid character ID.") from error
+    pin = str(player_pin or "").strip()
+    if not 3 <= len(pin) <= 64:
+        raise ValueError("Player password must be 3–64 characters.")
+    with database() as db:
+        updated = db.execute("UPDATE characters SET player_pin=? WHERE id=?", (pin, cid))
+        if updated.rowcount != 1:
+            raise ValueError("Character not found.")
+    return {"saved": True, "id": cid, "player_pin": pin}
+
+
+def create_character(name, campaign_id=1, player_pin=None):
     if not isinstance(name, str) or not 0 < len(name.strip()) <= 100:
         raise ValueError("Enter a name of 1–100 characters.")
+    campaign = get_campaign(campaign_id)
+    pin = str(player_pin or "").strip()
+    if pin:
+        if not 3 <= len(pin) <= 64:
+            raise ValueError("Player password must be 3–64 characters.")
+    else:
+        pin = campaign["player_pin"]
     try:
         with database() as db:
             cursor = db.execute(
-                "INSERT INTO characters(campaign_id,name,level,constitution,hp,max_hp,temp_hp) VALUES (?,?,1,10,1,1,0)",
-                (campaign_id, name.strip()),
+                "INSERT INTO characters(campaign_id,name,level,constitution,hp,max_hp,temp_hp,player_pin) VALUES (?,?,1,10,1,1,0,?)",
+                (campaign_id, name.strip(), pin),
             )
             return {"id": cursor.lastrowid}
     except sqlite3.IntegrityError as error:
@@ -2565,7 +2633,7 @@ class Handler(BaseHTTPRequestHandler):
             needs_picker = role == "player" and bound_char_id is None
             with database() as db:
                 if role == "dm":
-                    rows = [character_data(row) for row in db.execute(
+                    rows = [character_data(row, include_pin=True) for row in db.execute(
                         "SELECT * FROM characters WHERE campaign_id=? ORDER BY name", (campaign_id,),
                     )]
                 elif bound_char_id is not None:
@@ -2683,21 +2751,21 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Invalid fields.")
                 self.send(build_proposal(character, changes, lang=detect_lang(data)))
             elif self.path == "/api/characters":
-                if role == "player" and bound_char_id is not None:
-                    self.send({"error": "Character already selected for this session."}, 403)
+                if not self.require_role(sess, "dm"):
                     return
-                created = create_character(data["name"], campaign_id=campaign_id)
-                if role == "player":
-                    created["token"] = sign_session_token(campaign_id, "player", created["id"])
+                created = create_character(
+                    data["name"], campaign_id=campaign_id, player_pin=data.get("player_pin"),
+                )
                 self.send(created, 201)
             elif self.path == "/api/characters/attach":
-                if role == "player" and bound_char_id is not None:
-                    self.send({"error": "Character already selected for this session."}, 403)
+                if not self.require_role(sess, "dm"):
                     return
                 attached = attach_character(data.get("character_id"), campaign_id=campaign_id)
-                if role == "player":
-                    attached["token"] = sign_session_token(campaign_id, "player", attached["id"])
                 self.send(attached, 200)
+            elif self.path == "/api/dm/characters/pin":
+                if not self.require_role(sess, "dm"):
+                    return
+                self.send(set_character_pin(data.get("character_id"), data.get("player_pin")))
             elif self.path == "/api/dm/characters/remove":
                 if not self.require_role(sess, "dm"):
                     return

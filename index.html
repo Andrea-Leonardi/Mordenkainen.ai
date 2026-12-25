@@ -123,24 +123,32 @@ body.drawer-open { overflow: hidden }
 #new-character input { padding: .5rem .65rem; font-size: .9rem }
 #new-character button { margin-top: .45rem; width: 100%; padding: .48rem .7rem; font-size: .86rem }
 main { width: 100%; max-width: 103rem; margin-inline: auto; padding: clamp(.9rem, 2.8vw, 2.5rem) clamp(.85rem, 3vw, 2.75rem) }
-#login, #char-picker { width: min(91%, 31rem); margin: 10vh auto; border: 1px solid var(--line); background: var(--surface); padding: 2rem; border-radius: .85rem }
-#login .brand, #char-picker .brand { margin-bottom: 1.3rem; font-size: 1.75rem }
-#login button { margin-top: .8rem }
-#status, #login-error, #picker-error { color: var(--danger); margin: 0 0 .8rem; font-size: .92rem }
-#status:empty, #login-error:empty, #picker-error:empty { display: none }
-.picker-head { margin-bottom: 1rem }
-.picker-head h2 { font-size: 1.55rem; margin-bottom: .25rem }
-.picker-list { display: grid; gap: .6rem; margin: .85rem 0 1rem }
+#login { width: min(92%, 30rem); margin: 8vh auto; border: 1px solid var(--line); background: var(--surface); padding: 1.8rem; border-radius: .95rem }
+#login .brand { margin-bottom: 1.2rem; font-size: 1.65rem }
+#status, #login-error { color: var(--danger); margin: .45rem 0 0; font-size: .9rem }
+#status:empty, #login-error:empty { display: none }
+.role-picker { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin: .85rem 0 }
+.role-card {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .22rem;
+  padding: .85rem .6rem; border-radius: .7rem; background: #14151d; border: 1.5px solid var(--line);
+  color: var(--muted); font-weight: 650; text-align: center; transition: border-color .15s, background .15s, color .15s;
+}
+.role-card:hover { color: var(--text); border-color: #55566a; filter: none }
+.role-card small { font-size: .76rem; font-weight: 450; color: var(--muted) }
+.role-card[aria-pressed=true] { color: var(--gold); border-color: var(--gold); background: #262119 }
+.role-card.dm-choice[aria-pressed=true] { color: var(--violet); border-color: var(--violet); background: #231d33 }
+.login-char-list { display: grid; gap: .48rem; margin: .45rem 0 .85rem }
 .picker-card {
   display: flex; align-items: center; justify-content: space-between; gap: .75rem; width: 100%;
-  text-align: left; padding: .85rem 1rem; border-radius: .65rem;
-  background: #14151d; border: 1px solid var(--line); color: var(--text); font-weight: 600;
+  text-align: left; padding: .72rem .9rem; border-radius: .6rem;
+  background: #14151d; border: 1.5px solid var(--line); color: var(--text); font-weight: 600;
 }
-.picker-card:hover { border-color: var(--gold); background: #23201b; filter: none }
-.picker-card b { display: block; font-size: 1.02rem; color: var(--text) }
-.picker-card small { display: block; font-size: .82rem; font-weight: 450; color: var(--muted); margin-top: .12rem }
-.picker-card-arrow { color: var(--gold); font-size: 1.1rem; flex: none }
-.picker-foot { margin-top: 1rem; padding-top: .8rem; border-top: 1px solid var(--line); display: flex; justify-content: flex-start }
+.picker-card:hover { border-color: #6b5a3a; background: #1e1c18; filter: none }
+.picker-card[aria-pressed=true] { border-color: var(--gold); background: #29231a }
+.picker-card b { display: block; font-size: .98rem; color: var(--text) }
+.picker-card small { display: block; font-size: .8rem; font-weight: 450; color: var(--muted); margin-top: .08rem }
+.picker-card-check { color: var(--gold); font-size: 1rem; font-weight: 700; flex: none }
+.login-submit { width: 100%; margin-top: .75rem; padding: .7rem 1rem }
 .add-char-panel { padding: .45rem .2rem .2rem; display: grid; gap: .5rem }
 .add-char-panel select { width: 100%; background: #13141b; border: 1px solid var(--line); border-radius: .45rem; color: var(--text); padding: .5rem .6rem; font-size: .88rem }
 .add-char-panel button[type=submit] { margin-top: .35rem; width: 100%; padding: .48rem .7rem; font-size: .86rem }
@@ -150,6 +158,54 @@ main { width: 100%; max-width: 103rem; margin-inline: auto; padding: clamp(.9rem
 .header-badges { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin-top: .45rem }
 .header-badges .readonly-banner { margin-top: 0 }
 .header-badges button { padding: .28rem .65rem; font-size: .82rem }
+.dm-tabs {
+  display: inline-flex; flex-wrap: wrap; gap: .35rem; padding: .3rem;
+  border-radius: .75rem; background: var(--surface); border: 1px solid var(--line); margin-bottom: 1.15rem;
+}
+.dm-tabs button {
+  padding: .48rem .95rem; border-radius: .52rem; border: 0;
+  background: transparent; color: var(--muted); font-size: .92rem; font-weight: 620;
+}
+.dm-tabs button:hover { color: var(--text); background: var(--raised); filter: none }
+.dm-tabs button[aria-pressed=true] { background: var(--gold); color: var(--gold-dark) }
+.dm-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .9rem }
+.dm-char-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: .9rem; margin-bottom: 1.2rem }
+.dm-char-card {
+  display: flex; flex-direction: column; gap: .75rem; padding: 1rem;
+  border-radius: .8rem; background: var(--surface); border: 1px solid var(--line);
+}
+.dm-char-top { display: flex; align-items: flex-start; justify-content: space-between; gap: .6rem }
+.dm-char-top h3 { margin: 0; font: 600 1.12rem/1.25 Georgia, serif; color: var(--text) }
+.dm-char-top small { display: block; color: var(--muted); font-size: .82rem; margin-top: .15rem }
+.dm-open-link {
+  flex: none; text-decoration: none; font-size: .8rem; font-weight: 650;
+  padding: .28rem .58rem; border-radius: .45rem; border: 1px solid var(--line); color: var(--gold); background: #241f18;
+}
+.dm-open-link:hover { border-color: var(--gold) }
+.dm-stat-pills { display: flex; flex-wrap: wrap; gap: .4rem }
+.dm-pill { font-size: .78rem; font-weight: 600; padding: .18rem .52rem; border-radius: .4rem; background: #14151d; border: 1px solid var(--line); color: var(--muted) }
+.dm-pill b { color: var(--text) }
+.pw-box { display: grid; gap: .32rem }
+.pw-box label { margin: 0; font-size: .78rem; color: var(--muted) }
+.pw-row { display: flex; gap: .35rem; align-items: center }
+.pw-row input { flex: 1; min-width: 0; padding: .45rem .6rem; font-size: .88rem }
+.pw-row button { flex: none; padding: .45rem .62rem; font-size: .82rem }
+.pw-saved { font-size: .78rem; color: #9be5b4; font-weight: 600 }
+.dm-char-foot { display: flex; justify-content: flex-end; padding-top: .55rem; border-top: 1px solid rgba(255,255,255,.06) }
+.dm-char-foot button { padding: .35rem .65rem; font-size: .8rem }
+.dm-danger-zone {
+  margin-top: 1.2rem; border: 1px solid #4e2b28; border-radius: .75rem;
+  background: rgba(82, 32, 28, .16); padding: .55rem .9rem;
+}
+.dm-danger-zone > summary { color: var(--danger); font-size: .92rem }
+.dm-docs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; margin-top: 1rem }
+.dm-doc-col-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .65rem }
+.dm-doc-col-head h3 { margin: 0; font-size: 1rem }
+.dm-settings-card { max-width: 44rem }
+.vis-switch { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: .55rem; overflow: hidden; background: #13141b; margin-bottom: .75rem }
+.vis-switch button { margin: 0; padding: .55rem .6rem; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: .88rem; font-weight: 650 }
+.vis-switch button[aria-pressed=true] { background: var(--gold); color: var(--gold-dark) }
+.vis-switch button.dm-vis[aria-pressed=true] { background: #3b2d59; color: var(--violet) }
 .header { margin-bottom: 1.4rem }
 .header p, .meta { color: var(--muted); margin: .45rem 0 0 }
 .header-line { display: flex; justify-content: space-between; align-items: end; gap: .8rem; flex-wrap: wrap }
@@ -346,9 +402,26 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 <form id="login-form">
 <label for="login-campaign" data-i18n="selectCampaign">Campaign</label>
 <select id="login-campaign" required></select>
-<label for="pin" data-i18n="pinLabel">Campaign PIN (Player or Master)</label>
-<input id="pin" inputmode="text" type="password" required>
-<button type="submit" data-i18n="signIn">Sign in</button>
+<label data-i18n="chooseRoleLabel">Sign in as</label>
+<div class="role-picker" role="group">
+<button type="button" id="login-role-player" class="role-card" aria-pressed="true">
+<span data-i18n="rolePlayer">Player</span>
+<small data-i18n="rolePlayerHint">Your sheet &amp; notes</small>
+</button>
+<button type="button" id="login-role-dm" class="role-card dm-choice" aria-pressed="false">
+<span data-i18n="roleDm">Master</span>
+<small data-i18n="roleDmHint">Party, secrets &amp; AI</small>
+</button>
+</div>
+<div id="login-player-step">
+<label data-i18n="chooseCharLabel">Select your character</label>
+<div id="login-char-list" class="login-char-list"></div>
+</div>
+<div id="login-pin-step" hidden>
+<label for="pin" id="login-pin-label" data-i18n="pinLabel">Password</label>
+<input id="pin" inputmode="text" type="password" autocomplete="current-password" required>
+<button type="submit" id="login-submit" class="login-submit" data-i18n="signIn">Sign in</button>
+</div>
 <p id="login-error" role="status"></p>
 </form>
 <details id="create-campaign-box" class="new-campaign-box">
@@ -356,49 +429,14 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 <form id="create-campaign-form">
 <label for="camp-name" data-i18n="campaignNameLabel">Campaign name</label>
 <input id="camp-name" maxlength="80" required>
-<label for="camp-player-pin" data-i18n="playerPinLabel">Player PIN</label>
-<input id="camp-player-pin" maxlength="64" required>
-<label for="camp-dm-pin" data-i18n="dmPinLabel">Master PIN (different from Player PIN)</label>
+<label for="camp-dm-pin" data-i18n="dmPinLabel">Master password</label>
 <input id="camp-dm-pin" maxlength="64" required>
-<button type="submit" data-i18n="createCampaignBtn">Create campaign</button>
+<label for="camp-player-pin" data-i18n="defaultPlayerPinLabel">Default player password</label>
+<input id="camp-player-pin" maxlength="64" required>
+<button type="submit" class="login-submit" data-i18n="createCampaignBtn">Create campaign</button>
 <p id="create-campaign-msg" class="model-msg" role="status"></p>
 </form>
 </details>
-</div>
-<div id="char-picker" hidden>
-<div class="lang-row">
-<h1><span class="brand"><img src="/brand.png" alt="" width="38" height="38"><span>Mordenkainen<em>.ai</em></span></span></h1>
-<div class="lang-switch" role="group" aria-label="Language"><button type="button" data-lang="it">IT</button><button type="button" data-lang="en">EN</button></div>
-</div>
-<div class="picker-head">
-<h2 data-i18n="pickerTitle">Choose your character</h2>
-<p class="meta" id="picker-campaign-name">—</p>
-</div>
-<p id="picker-error" role="status"></p>
-<div id="picker-list" class="picker-list"></div>
-<details id="picker-add-box" class="new-campaign-box">
-<summary data-i18n="addCharacter">+ Add character</summary>
-<div class="add-char-panel" style="padding-top:.65rem">
-<div class="add-char-tabs" role="group">
-<button type="button" id="picker-tab-new" aria-pressed="true" data-i18n="addCharNewTab">New character</button>
-<button type="button" id="picker-tab-existing" aria-pressed="false" data-i18n="addCharExistingTab">Existing character</button>
-</div>
-<form id="picker-new-form">
-<label for="picker-new-name" data-i18n="characterName">Character name</label>
-<input id="picker-new-name" maxlength="100" required>
-<button type="submit" data-i18n="createAndEnter">Create & enter</button>
-</form>
-<form id="picker-existing-form" hidden>
-<label for="picker-existing-select" data-i18n="existingCharLabel">Available characters</label>
-<select id="picker-existing-select"></select>
-<p id="picker-existing-empty" class="model-msg" hidden data-i18n="noExistingChars">No archived characters available.</p>
-<button type="submit" id="picker-existing-submit" data-i18n="attachAndEnter">Add & enter</button>
-</form>
-</div>
-</details>
-<div class="picker-foot">
-<button type="button" class="secondary" id="picker-logout" data-i18n="backToLogin">← Switch campaign</button>
-</div>
 </div>
 <div id="workspace" class="shell" hidden>
 <header class="topbar">
@@ -432,8 +470,14 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 <div class="nav-sep"></div>
 <a id="general-link" class="nav-item" href="#questions" data-i18n="navChatbot">Chatbot</a>
 <a id="notes-link" class="nav-item" href="#notes" data-i18n="navNotes">Notes</a>
+<a id="player-sheet-link" class="nav-item" href="#questions" hidden>
+<span class="nav-item-stack">
+<span data-i18n="navSingleSheet">Sheet</span>
+<small id="player-sheet-sub" class="nav-item-sub">—</small>
+</span>
+</a>
 <a id="dm-link" class="nav-item" href="#dm" data-i18n="navDmConsole" hidden>Master console</a>
-<details id="nav-chars-toggle" class="nav-toggle" open>
+<details id="nav-chars-toggle" class="nav-toggle" open hidden>
 <summary><span class="nav-toggle-left"><span class="nav-chevron" aria-hidden="true">▸</span><span data-i18n="navCharacters">Character sheets</span></span></summary>
 <div class="nav-sub">
 <div id="nav-characters"></div>
@@ -445,6 +489,7 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 </div>
 <form id="new-character">
 <label for="new-name" data-i18n="characterName">Character name</label><input id="new-name" maxlength="100" required>
+<label for="new-pin" data-i18n="charPasswordOptional">Player password (optional)</label><input id="new-pin" maxlength="64" data-i18n-placeholder="charPasswordPlaceholder" placeholder="Default campaign password">
 <button type="submit" data-i18n="createSheet">Create sheet</button>
 </form>
 <form id="attach-character" hidden>
@@ -530,52 +575,109 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 </div>
 <div id="dm-view" class="view-section" hidden>
 <header class="header">
-<div class="header-line">
 <h1 data-i18n="dmConsoleTitle">Master console</h1>
+<p class="meta" data-i18n="dmConsoleSubtitle">Manage party characters and passwords, campaign documents, house rules, and Master settings.</p>
+</header>
+<div class="dm-tabs" role="tablist">
+<button type="button" id="dm-tab-chars" role="tab" aria-pressed="true" data-i18n="dmTabChars">Characters</button>
+<button type="button" id="dm-tab-docs" role="tab" aria-pressed="false" data-i18n="dmTabDocs">Documents</button>
+<button type="button" id="dm-tab-settings" role="tab" aria-pressed="false" data-i18n="dmTabSettings">Settings</button>
+</div>
+<div id="dm-panel-chars">
+<div class="dm-bar">
+<span id="dm-chars-summary" class="meta" style="margin:0"></span>
+<button type="button" id="dm-add-char-btn" data-i18n="addCharacter">+ Add character</button>
+</div>
+<section id="dm-add-char-box" class="panel" hidden>
+<div class="add-char-tabs" role="group" style="max-width:22rem;margin-bottom:.75rem">
+<button type="button" id="dm-add-tab-new" aria-pressed="true" data-i18n="addCharNewTab">New</button>
+<button type="button" id="dm-add-tab-existing" aria-pressed="false" data-i18n="addCharExistingTab">Existing</button>
+</div>
+<form id="dm-new-char-form" style="max-width:28rem">
+<label for="dm-new-char-name" data-i18n="characterName">Character name</label>
+<input id="dm-new-char-name" maxlength="100" required>
+<label for="dm-new-char-pin" data-i18n="charPasswordOptional">Player password (optional)</label>
+<input id="dm-new-char-pin" maxlength="64" data-i18n-placeholder="charPasswordPlaceholder" placeholder="Default campaign password">
+<div class="buttons">
+<button type="submit" data-i18n="createSheet">Create sheet</button>
+<button type="button" class="secondary" id="dm-add-cancel" data-i18n="cancel">Cancel</button>
+</div>
+</form>
+<form id="dm-attach-char-form" hidden style="max-width:28rem">
+<label for="dm-attach-select" data-i18n="existingCharLabel">Available characters</label>
+<select id="dm-attach-select"></select>
+<p id="dm-attach-empty" class="model-msg" hidden data-i18n="noExistingChars">No archived characters available.</p>
+<div class="buttons">
+<button type="submit" id="dm-attach-submit" data-i18n="attachCharBtn">Add to campaign</button>
+<button type="button" class="secondary" id="dm-attach-cancel" data-i18n="cancel">Cancel</button>
+</div>
+</form>
+</section>
+<div id="dm-active-chars" class="dm-char-grid"></div>
+<section id="dm-archived-section" class="panel" hidden>
+<h2 style="margin-bottom:.25rem" data-i18n="dmArchivedCharsHeading">Archived / available characters</h2>
+<p class="meta" style="margin:0 0 .75rem" data-i18n="dmCharsSubtitle">Removing a character detaches it from this campaign without deleting its sheet. You can re-add it anytime.</p>
+<div id="dm-archived-chars" class="doc-list"></div>
+</section>
+<details class="dm-danger-zone">
+<summary data-i18n="dmAllCharsHeading">All characters (permanent delete)</summary>
+<p class="meta" style="margin:.35rem 0 .65rem" data-i18n="dmDangerHint">Permanent deletion requires double confirmation and removes the character from the database forever.</p>
+<div id="dm-all-chars" class="doc-list"></div>
+</details>
+</div>
+<div id="dm-panel-docs" hidden>
+<section class="panel">
+<div class="dm-bar" style="margin-bottom:.7rem">
+<h2 data-i18n="uploadDocHeading">Upload document</h2>
 <button id="dm-reindex-btn" class="secondary" type="button" data-i18n="reindexDocsBtn">Re-index documents</button>
 </div>
-<p class="meta" data-i18n="dmConsoleSubtitle">Manage private DM documents (hidden from players), public handouts, house rules, and campaign PINs.</p>
-</header>
-<div class="dm-grid">
-<section class="panel">
-<h2 data-i18n="dmCharsTitle">Campaign characters</h2>
-<p class="meta" data-i18n="dmCharsSubtitle">Removing a character detaches it from this campaign without deleting its sheet. You can re-add it anytime.</p>
-<h3 style="margin-top:.85rem" data-i18n="dmActiveCharsHeading">In this campaign</h3>
-<div id="dm-active-chars" class="doc-list"></div>
-<h3 style="margin-top:1rem" data-i18n="dmArchivedCharsHeading">Archived / available characters</h3>
-<div id="dm-archived-chars" class="doc-list"></div>
-<h3 style="margin-top:1rem" data-i18n="dmAllCharsHeading">All characters (permanent delete)</h3>
-<div id="dm-all-chars" class="doc-list"></div>
-</section>
-<section class="panel">
-<h2 data-i18n="campaignDocsTitle">Campaign documents</h2>
 <form id="dm-upload-form">
-<label for="dm-doc-vis" data-i18n="docVisibilityLabel">Visibility</label>
-<select id="dm-doc-vis">
-<option value="dm" data-i18n="visDmOption">Secret (Master only)</option>
-<option value="public" data-i18n="visPublicOption">Public (Players + Master)</option>
-</select>
+<div class="vis-switch" role="group">
+<button type="button" id="dm-vis-secret" class="dm-vis" aria-pressed="true" data-i18n="visDmOption">Secret (Master only)</button>
+<button type="button" id="dm-vis-public" aria-pressed="false" data-i18n="visPublicOption">Public (Players + Master)</button>
+</div>
+<input id="dm-doc-vis" type="hidden" value="dm">
 <label for="dm-doc-file" data-i18n="docFileLabel">File (.md, .txt, .pdf)</label>
 <input id="dm-doc-file" type="file" accept=".md,.txt,.pdf" required>
-<div class="buttons"><button type="submit" data-i18n="uploadDocBtn">Upload & index</button></div>
+<div class="buttons"><button type="submit" data-i18n="uploadDocBtn">Upload &amp; index</button></div>
 <p id="dm-doc-msg" class="model-msg" role="status"></p>
 </form>
-<h3 style="margin-top:1rem" data-i18n="dmSecretDocsHeading">Secret Master documents</h3>
+</section>
+<div class="dm-docs-grid">
+<section class="panel">
+<div class="dm-doc-col-head">
+<h3 data-i18n="dmSecretDocsHeading">Secret Master documents</h3>
+<span class="role-badge dm" data-i18n="roleDm">Master</span>
+</div>
 <div id="dm-secret-docs" class="doc-list"></div>
-<h3 style="margin-top:1rem" data-i18n="dmPublicDocsHeading">Public campaign documents</h3>
-<div id="dm-public-docs" class="doc-list"></div>
 </section>
 <section class="panel">
-<h2 data-i18n="campaignSettingsTitle">Campaign settings</h2>
+<div class="dm-doc-col-head">
+<h3 data-i18n="dmPublicDocsHeading">Public campaign documents</h3>
+<span class="role-badge" data-i18n="visPublicShort">Public</span>
+</div>
+<div id="dm-public-docs" class="doc-list"></div>
+</section>
+</div>
+</div>
+<div id="dm-panel-settings" hidden>
+<section class="panel dm-settings-card">
+<h2 style="margin-bottom:.5rem" data-i18n="campaignSettingsTitle">Campaign settings</h2>
 <form id="dm-settings-form">
 <label for="dm-set-name" data-i18n="campaignNameLabel">Campaign name</label>
 <input id="dm-set-name" maxlength="80" required>
 <label for="dm-set-rules" data-i18n="houseRulesLabel">House rules</label>
 <textarea id="dm-set-rules" rows="6" maxlength="4000"></textarea>
-<label for="dm-set-player-pin" data-i18n="playerPinLabel">Player PIN</label>
-<input id="dm-set-player-pin" maxlength="64" required>
-<label for="dm-set-dm-pin" data-i18n="dmPinLabel">Master PIN (different from Player PIN)</label>
-<input id="dm-set-dm-pin" maxlength="64" required>
+<label for="dm-set-dm-pin" data-i18n="dmPinLabel">Master password</label>
+<div class="pw-row">
+<input id="dm-set-dm-pin" type="password" maxlength="64" required>
+<button type="button" class="secondary pw-eye" data-target="dm-set-dm-pin" aria-label="Show password">👁</button>
+</div>
+<label for="dm-set-player-pin" data-i18n="defaultPlayerPinLabel">Default player password</label>
+<div class="pw-row">
+<input id="dm-set-player-pin" type="password" maxlength="64" required>
+<button type="button" class="secondary pw-eye" data-target="dm-set-player-pin" aria-label="Show password">👁</button>
+</div>
 <div class="buttons"><button type="submit" data-i18n="saveSettingsBtn">Save settings</button></div>
 <p id="dm-settings-msg" class="model-msg" role="status"></p>
 </form>
@@ -796,6 +898,24 @@ const I18N = {
     noGlobalChars: 'No characters found.',
     confirmDeleteChar1: label => `Warning (1/2): Permanently delete "${label}"? All character sheet data will be lost forever.`,
     confirmDeleteChar2: name => `Final confirmation (2/2): Are you completely sure you want to permanently delete "${name}"? This cannot be undone.`,
+    chooseRoleLabel: 'Sign in as', rolePlayerHint: 'Your sheet & notes', roleDmHint: 'Party, secrets & AI',
+    chooseCharLabel: 'Select your character',
+    noCharsForLogin: 'No characters in this campaign yet. Ask the Master to add your character first.',
+    masterPasswordLabel: 'Master password',
+    playerPasswordFor: name => `Password for ${name}`,
+    enterAsMaster: 'Sign in as Master',
+    enterAsPlayer: name => `Sign in as ${name}`,
+    defaultPlayerPinLabel: 'Default player password (for new characters)',
+    navSingleSheet: 'Sheet',
+    dmTabChars: 'Characters', dmTabDocs: 'Documents', dmTabSettings: 'Settings',
+    dmCharsCount: (a, r) => `${a} in campaign · ${r} archived`,
+    charPasswordOptional: 'Player password (optional)',
+    charPasswordPlaceholder: 'Uses campaign default if blank',
+    playerPasswordField: 'Player password',
+    savePasswordBtn: 'Save', passwordSaved: 'Saved ✓',
+    openSheetBtn: 'Open sheet →',
+    dmDangerHint: 'Permanent deletion requires double confirmation and removes the character from the database forever.',
+    uploadDocHeading: 'Upload document', visPublicShort: 'Public',
   },
   it: {
     pinLabel: 'PIN della campagna', signIn: 'Entra',
@@ -890,6 +1010,24 @@ const I18N = {
     noGlobalChars: 'Nessun personaggio presente.',
     confirmDeleteChar1: label => `Attenzione (1/2): eliminare DEFINITIVAMENTE "${label}"? Tutti i dati della scheda andranno persi per sempre.`,
     confirmDeleteChar2: name => `Conferma finale (2/2): sei davvero sicuro di voler cancellare per sempre "${name}"? Questa operazione è irreversibile.`,
+    chooseRoleLabel: 'Entra come', rolePlayerHint: 'La tua scheda e appunti', roleDmHint: 'Gruppo, segreti e AI',
+    chooseCharLabel: 'Seleziona il tuo personaggio',
+    noCharsForLogin: 'Nessun personaggio in questa campagna. Chiedi al Master di aggiungerlo dalla Console Master.',
+    masterPasswordLabel: 'Password Master',
+    playerPasswordFor: name => `Password di ${name}`,
+    enterAsMaster: 'Entra come Master',
+    enterAsPlayer: name => `Entra come ${name}`,
+    defaultPlayerPinLabel: 'Password predefinita (nuovi personaggi)',
+    navSingleSheet: 'Scheda',
+    dmTabChars: 'Personaggi', dmTabDocs: 'Documenti', dmTabSettings: 'Impostazioni',
+    dmCharsCount: (a, r) => `${a} in campagna · ${r} archiviati`,
+    charPasswordOptional: 'Password giocatore (opzionale)',
+    charPasswordPlaceholder: 'Usa quella predefinita se vuota',
+    playerPasswordField: 'Password giocatore',
+    savePasswordBtn: 'Salva', passwordSaved: 'Salvata ✓',
+    openSheetBtn: 'Apri scheda →',
+    dmDangerHint: 'L’eliminazione definitiva richiede doppia conferma e cancella la scheda dal database per sempre.',
+    uploadDocHeading: 'Carica documento', visPublicShort: 'Pubblico',
   },
 };
 const IT_FIELDS = {
@@ -965,6 +1103,7 @@ const SHEET_SPELL_POS = [
   [442, 135, 174, 10], [442, 305, 343, 10], [442, 475, 513, 7], [442, 615, 654, 7],
 ];
 let draftMode = 'local', cachedModels = {local: [], remote: []};
+let publicCampaigns = [], loginRole = 'player', loginCharId = null, dmTab = 'chars';
 const routeCharId = () => Number(location.hash.match(/^#character-(\d+)$/)?.[1]) || null;
 const routeView = () => {
   if (location.hash === '#notes') return 'notes';
@@ -990,10 +1129,6 @@ function applyLanguage() {
     btn.setAttribute('aria-pressed', String(btn.dataset.lang === lang));
   }
   if (state) {
-    if (state.needs_character_selection) {
-      renderCharPicker();
-      return;
-    }
     el('index-status').textContent = dict.noManuals;
     renderRoleChrome();
     renderMenu();
@@ -1009,6 +1144,8 @@ function applyLanguage() {
       }
     }
     if (pending) showProposal(pending);
+  } else {
+    renderLoginFlow();
   }
 }
 for (const btn of document.querySelectorAll('.lang-switch button')) {
@@ -1037,17 +1174,67 @@ async function api(path, body, allowPublic = false) {
   }
   return response.headers.get('Content-Type').includes('application/json') ? response.json() : response.blob();
 }
+function renderLoginFlow(focusPin = false) {
+  const dict = t();
+  const campId = Number(el('login-campaign').value);
+  const camp = publicCampaigns.find(c => c.id === campId);
+  const chars = camp?.characters || [];
+  el('login-role-player').setAttribute('aria-pressed', String(loginRole === 'player'));
+  el('login-role-dm').setAttribute('aria-pressed', String(loginRole === 'dm'));
+  el('login-player-step').hidden = loginRole !== 'player';
+  if (loginRole === 'dm') {
+    el('login-pin-step').hidden = false;
+    el('login-pin-label').textContent = dict.masterPasswordLabel;
+    el('login-submit').textContent = dict.enterAsMaster;
+    if (focusPin) el('pin').focus();
+    return;
+  }
+  if (!chars.some(c => c.id === loginCharId)) loginCharId = null;
+  const list = el('login-char-list');
+  if (!chars.length) {
+    list.replaceChildren(make('p', dict.noCharsForLogin, 'meta'));
+    el('login-pin-step').hidden = true;
+    return;
+  }
+  list.replaceChildren(...chars.map(c => {
+    const btn = make('button', undefined, 'picker-card');
+    btn.type = 'button';
+    const selected = c.id === loginCharId;
+    btn.setAttribute('aria-pressed', String(selected));
+    const info = make('div');
+    info.append(make('b', c.name));
+    const sub = [c.class_name, c.level ? `${dict.level} ${c.level}` : '', c.subclass, c.ancestry].filter(Boolean).join(' · ');
+    if (sub) info.append(make('small', sub));
+    btn.append(info, make('span', selected ? '✓' : '→', 'picker-card-check'));
+    btn.onclick = () => {
+      loginCharId = c.id;
+      el('login-error').textContent = '';
+      el('pin').value = '';
+      renderLoginFlow(true);
+    };
+    return btn;
+  }));
+  const chosen = chars.find(c => c.id === loginCharId);
+  el('login-pin-step').hidden = !chosen;
+  if (chosen) {
+    el('login-pin-label').textContent = dict.playerPasswordFor(chosen.name);
+    el('login-submit').textContent = dict.enterAsPlayer(chosen.name);
+    if (focusPin) el('pin').focus();
+  }
+}
 async function loadCampaignList(selectedId = null) {
   try {
     const data = await api('campaigns', undefined, true);
+    publicCampaigns = data.campaigns || [];
     const select = el('login-campaign');
     const prev = selectedId || Number(select.value) || Number(localStorage.getItem('mordenkainen-last-camp')) || null;
-    select.replaceChildren(...(data.campaigns || []).map(c => {
+    select.replaceChildren(...publicCampaigns.map(c => {
       const opt = make('option', c.name);
       opt.value = String(c.id);
       return opt;
     }));
     if (prev && [...select.options].some(o => Number(o.value) === prev)) select.value = String(prev);
+    renderLoginFlow(false);
   } catch (error) {
     el('login-error').textContent = error.message;
   }
@@ -1064,11 +1251,11 @@ function signOut(clearHash = true) {
   generalTurns = [];
   turns = [];
   renderedId = undefined;
+  loginCharId = null;
   el('general-chat').replaceChildren();
   el('sheet-chat').replaceChildren();
   sessionStorage.removeItem('mordenkainen-token');
   el('workspace').hidden = true;
-  el('char-picker').hidden = true;
   el('login').hidden = false;
   el('pin').value = '';
   if (clearHash) location.hash = '';
@@ -1079,13 +1266,11 @@ async function run(action, message = '') {
   busy = true;
   el('status').textContent = message;
   el('login-error').textContent = '';
-  el('picker-error').textContent = '';
   try {
     await action();
     el('status').textContent = '';
   } catch (error) {
-    const target = !el('login').hidden ? el('login-error') : (!el('char-picker').hidden ? el('picker-error') : el('status'));
-    target.textContent = error.message;
+    (!el('login').hidden ? el('login-error') : el('status')).textContent = error.message;
   } finally {
     busy = false;
   }
@@ -1148,9 +1333,16 @@ function renderRoleChrome() {
   el('dm-link').hidden = !dm;
   el('nav-model-sep').hidden = !dm;
   el('model-link').hidden = !dm;
+  el('nav-chars-toggle').hidden = !dm;
   el('add-toggle').hidden = !dm;
   if (!dm) el('add-char-panel').hidden = true;
-  const playerChar = !dm && state.characters[0] ? state.characters[0].fields.name : '';
+  const ownChar = !dm ? state.characters[0] : null;
+  el('player-sheet-link').hidden = !ownChar;
+  if (ownChar) {
+    el('player-sheet-link').href = '#character-' + ownChar.id;
+    el('player-sheet-sub').textContent = ownChar.fields.name;
+  }
+  const playerChar = ownChar ? ownChar.fields.name : '';
   el('sidebar-player-char').textContent = playerChar;
   el('sidebar-player-char').hidden = !playerChar;
   el('general-link').textContent = dict.navChatbot;
@@ -1169,7 +1361,7 @@ function renderMenu() {
   el('nav-characters').replaceChildren(...state.characters.map(character => characterLink(character)));
   el('party').hidden = !state.characters.length;
   el('roster').replaceChildren(...state.characters.map(character => characterLink(character, true)));
-  for (const [id, name] of [['general-link', 'general'], ['notes-link', 'notes'], ['dm-link', 'dm'], ['model-link', 'model']]) {
+  for (const [id, name] of [['general-link', 'general'], ['notes-link', 'notes'], ['dm-link', 'dm'], ['model-link', 'model'], ['player-sheet-link', 'character']]) {
     if (view === name) el(id).setAttribute('aria-current', 'page');
     else el(id).removeAttribute('aria-current');
   }
@@ -1957,35 +2149,12 @@ function populateUnassignedSelect(selectEl, emptyEl, submitEl) {
   }));
   if (prev && pool.some(c => String(c.id) === prev)) selectEl.value = prev;
 }
-function renderCharPicker() {
-  if (!state) return;
-  const dict = t();
-  el('picker-campaign-name').textContent = state.campaign?.name || '—';
-  const chars = state.picker_characters || [];
-  const list = el('picker-list');
-  if (!chars.length) {
-    list.replaceChildren(make('p', dict.pickerEmpty, 'meta'));
-    el('picker-add-box').open = true;
-  } else {
-    list.replaceChildren(...chars.map(c => {
-      const btn = make('button', undefined, 'picker-card');
-      btn.type = 'button';
-      const info = make('div');
-      info.append(make('b', c.name));
-      const sub = [c.class_name, c.level ? `${dict.level} ${c.level}` : '', c.subclass, c.ancestry].filter(Boolean).join(' · ');
-      if (sub) info.append(make('small', sub));
-      btn.append(info, make('span', '→', 'picker-card-arrow'));
-      btn.onclick = () => run(async () => {
-        const res = await api('select-character', {character_id: c.id});
-        authToken = res.token;
-        sessionStorage.setItem('mordenkainen-token', authToken);
-        location.hash = '#character-' + res.character_id;
-        await refresh(true);
-      });
-      return btn;
-    }));
+function setDmTab(tab) {
+  dmTab = ['chars', 'docs', 'settings'].includes(tab) ? tab : 'chars';
+  for (const name of ['chars', 'docs', 'settings']) {
+    el('dm-tab-' + name).setAttribute('aria-pressed', String(dmTab === name));
+    el('dm-panel-' + name).hidden = dmTab !== name;
   }
-  populateUnassignedSelect(el('picker-existing-select'), el('picker-existing-empty'), el('picker-existing-submit'));
 }
 function detachCharacterFromCampaign(character) {
   if (!character || !isDm()) return;
@@ -1997,32 +2166,82 @@ function detachCharacterFromCampaign(character) {
     await refresh(true);
   });
 }
-function renderDmCharacters() {
+function renderDmCharacters(force = false) {
   const dict = t();
   const activeBox = el('dm-active-chars');
   const activeChars = state.characters || [];
-  if (!activeChars.length) {
-    activeBox.replaceChildren(make('p', dict.noActiveChars, 'meta'));
-  } else {
-    activeBox.replaceChildren(...activeChars.map(c => {
-      const f = c.fields;
-      const row = make('div', undefined, 'doc-item');
-      const info = make('div');
-      info.append(make('strong', f.name));
-      const meta = [f.class_name && `${f.class_name} ${f.level}`, f.ancestry, `${dict.hp} ${f.hp}/${f.max_hp}`].filter(Boolean).join(' · ');
-      if (meta) info.append(make('small', meta));
-      const btn = make('button', dict.removeFromCampaignBtn, 'secondary danger-btn');
-      btn.type = 'button';
-      btn.onclick = () => detachCharacterFromCampaign(c);
-      row.append(info, btn);
-      return row;
-    }));
-  }
-  const archBox = el('dm-archived-chars');
   const archived = state.unassigned_characters || [];
-  if (!archived.length) {
-    archBox.replaceChildren(make('p', dict.noExistingChars, 'meta'));
-  } else {
+  el('dm-chars-summary').textContent = dict.dmCharsCount(activeChars.length, archived.length);
+  populateUnassignedSelect(el('dm-attach-select'), el('dm-attach-empty'), el('dm-attach-submit'));
+  // Avoid clobbering active password typing during background poll
+  if (force || !activeBox.contains(document.activeElement)) {
+    if (!activeChars.length) {
+      activeBox.replaceChildren(make('p', dict.noActiveChars, 'meta'));
+    } else {
+      activeBox.replaceChildren(...activeChars.map(c => {
+        const f = c.fields;
+        const card = make('article', undefined, 'dm-char-card');
+        const top = make('div', undefined, 'dm-char-top');
+        const head = make('div');
+        head.append(make('h3', f.name));
+        const sub = [f.class_name && `${f.class_name} ${f.level}`, f.subclass, f.ancestry].filter(Boolean).join(' · ');
+        if (sub) head.append(make('small', sub));
+        const openLink = make('a', dict.openSheetBtn, 'dm-open-link');
+        openLink.href = '#character-' + c.id;
+        top.append(head, openLink);
+
+        const pills = make('div', undefined, 'dm-stat-pills');
+        const pAc = make('span', undefined, 'dm-pill');
+        pAc.append(document.createTextNode(dict.ac + ' '), make('b', String(f.armor_class)));
+        const pHp = make('span', undefined, 'dm-pill');
+        pHp.append(document.createTextNode(dict.hp + ' '), make('b', `${f.hp}/${f.max_hp}`));
+        const pPp = make('span', undefined, 'dm-pill');
+        pPp.append(document.createTextNode(dict.passivePercShort + ' '), make('b', String(f.passive_perception)));
+        pills.append(pAc, pHp, pPp);
+
+        const pwForm = make('form', undefined, 'pw-box');
+        const pwLabel = make('label', dict.playerPasswordField);
+        const pwRow = make('div', undefined, 'pw-row');
+        const pwInput = document.createElement('input');
+        pwInput.type = 'password';
+        pwInput.maxLength = 64;
+        pwInput.required = true;
+        pwInput.value = c.player_pin || '';
+        const eyeBtn = make('button', '👁', 'secondary');
+        eyeBtn.type = 'button';
+        eyeBtn.onclick = () => { pwInput.type = pwInput.type === 'password' ? 'text' : 'password'; };
+        const savePwBtn = make('button', dict.savePasswordBtn);
+        savePwBtn.type = 'submit';
+        const savedMsg = make('span', '', 'pw-saved');
+        savedMsg.hidden = true;
+        pwRow.append(pwInput, eyeBtn, savePwBtn);
+        pwForm.append(pwLabel, pwRow, savedMsg);
+        pwForm.onsubmit = event => {
+          event.preventDefault();
+          run(async () => {
+            const res = await api('dm/characters/pin', {character_id: c.id, player_pin: pwInput.value.trim()});
+            c.player_pin = res.player_pin;
+            savedMsg.textContent = dict.passwordSaved;
+            savedMsg.hidden = false;
+            setTimeout(() => { savedMsg.hidden = true; }, 2200);
+          });
+        };
+
+        const foot = make('div', undefined, 'dm-char-foot');
+        const remBtn = make('button', dict.removeFromCampaignBtn, 'secondary danger-btn');
+        remBtn.type = 'button';
+        remBtn.onclick = () => detachCharacterFromCampaign(c);
+        foot.append(remBtn);
+
+        card.append(top, pills, pwForm, foot);
+        return card;
+      }));
+    }
+  }
+  const archSection = el('dm-archived-section');
+  const archBox = el('dm-archived-chars');
+  archSection.hidden = !archived.length;
+  if (archived.length) {
     archBox.replaceChildren(...archived.map(c => {
       const row = make('div', undefined, 'doc-item');
       const info = make('div');
@@ -2070,7 +2289,8 @@ function renderDmCharacters() {
 }
 function renderDmConsole(forceForm = false) {
   if (!state || !isDm()) return;
-  renderDmCharacters();
+  setDmTab(dmTab);
+  renderDmCharacters(forceForm);
   const docs = state.dm_documents || [];
   renderDocBucket(el('dm-secret-docs'), docs.filter(d => d.visibility === 'dm'));
   renderDocBucket(el('dm-public-docs'), docs.filter(d => d.visibility === 'public'));
@@ -2206,10 +2426,8 @@ function syncModelForm(force = false) {
 async function refresh(force = false) {
   const next = await api('state');
   const changed = !state
-    || Boolean(state.needs_character_selection) !== Boolean(next.needs_character_selection)
     || state.character_id !== next.character_id
     || JSON.stringify(state.characters) !== JSON.stringify(next.characters)
-    || JSON.stringify(state.picker_characters) !== JSON.stringify(next.picker_characters)
     || JSON.stringify(state.unassigned_characters) !== JSON.stringify(next.unassigned_characters)
     || JSON.stringify(state.all_characters) !== JSON.stringify(next.all_characters)
     || JSON.stringify(state.sessions) !== JSON.stringify(next.sessions)
@@ -2219,15 +2437,7 @@ async function refresh(force = false) {
   const modelChanged = !state || JSON.stringify(state.model_config) !== JSON.stringify(next.model_config);
   state = next;
   sessionStorage.setItem('mordenkainen-token', authToken);
-  if (next.needs_character_selection) {
-    el('login').hidden = true;
-    el('workspace').hidden = true;
-    el('char-picker').hidden = false;
-    if (changed || force) renderCharPicker();
-    return;
-  }
   el('login').hidden = true;
-  el('char-picker').hidden = true;
   el('workspace').hidden = false;
   el('index-status').hidden = Boolean(next.passages);
   el('index-status').textContent = t().noManuals;
@@ -2381,15 +2591,35 @@ function showProposal(result) {
   pending = result;
   el('confirmation').hidden = !Object.keys(result.changes).length;
 }
+el('login-campaign').onchange = () => {
+  loginCharId = null;
+  el('pin').value = '';
+  el('login-error').textContent = '';
+  renderLoginFlow(false);
+};
+el('login-role-player').onclick = () => {
+  loginRole = 'player';
+  el('pin').value = '';
+  el('login-error').textContent = '';
+  renderLoginFlow(false);
+};
+el('login-role-dm').onclick = () => {
+  loginRole = 'dm';
+  el('pin').value = '';
+  el('login-error').textContent = '';
+  renderLoginFlow(true);
+};
 el('login-form').onsubmit = event => {
   event.preventDefault();
   const campaignId = Number(el('login-campaign').value);
   const pin = el('pin').value.trim();
   run(async () => {
-    const auth = await api('login', {campaign_id: campaignId, pin}, true);
+    const payload = {campaign_id: campaignId, role: loginRole, pin};
+    if (loginRole === 'player') payload.character_id = loginCharId;
+    const auth = await api('login', payload, true);
     authToken = auth.token;
     localStorage.setItem('mordenkainen-last-camp', String(auth.campaign_id));
-    location.hash = '#questions';
+    location.hash = (auth.role === 'player' && auth.character_id) ? ('#character-' + auth.character_id) : '#questions';
     await refresh(true);
   });
 };
@@ -2405,8 +2635,11 @@ el('create-campaign-form').onsubmit = event => {
         player_pin: el('camp-player-pin').value.trim(),
         dm_pin: el('camp-dm-pin').value.trim(),
       }, true);
+      const dmPin = el('camp-dm-pin').value.trim();
       await loadCampaignList(created.id);
-      el('pin').value = el('camp-player-pin').value.trim();
+      loginRole = 'dm';
+      renderLoginFlow(false);
+      el('pin').value = dmPin;
       el('camp-name').value = '';
       el('camp-player-pin').value = '';
       el('camp-dm-pin').value = '';
@@ -2421,49 +2654,80 @@ el('create-campaign-form').onsubmit = event => {
   });
 };
 el('logout-btn').onclick = () => signOut(true);
-el('picker-logout').onclick = () => signOut(true);
 el('dm-remove-char-btn').onclick = () => detachCharacterFromCampaign(active());
-function setAddCharTab(prefix, mode) {
-  const isNew = mode !== 'existing';
-  el(`${prefix}-tab-new`).setAttribute('aria-pressed', String(isNew));
-  el(`${prefix}-tab-existing`).setAttribute('aria-pressed', String(!isNew));
-  el(prefix === 'picker' ? 'picker-new-form' : 'new-character').hidden = !isNew;
-  el(prefix === 'picker' ? 'picker-existing-form' : 'attach-character').hidden = isNew;
+for (const tabName of ['chars', 'docs', 'settings']) {
+  el('dm-tab-' + tabName).onclick = () => setDmTab(tabName);
 }
-el('picker-tab-new').onclick = () => setAddCharTab('picker', 'new');
-el('picker-tab-existing').onclick = () => {
-  setAddCharTab('picker', 'existing');
-  populateUnassignedSelect(el('picker-existing-select'), el('picker-existing-empty'), el('picker-existing-submit'));
+el('dm-vis-secret').onclick = () => {
+  el('dm-doc-vis').value = 'dm';
+  el('dm-vis-secret').setAttribute('aria-pressed', 'true');
+  el('dm-vis-public').setAttribute('aria-pressed', 'false');
 };
-el('drawer-tab-new').onclick = () => setAddCharTab('drawer', 'new');
+el('dm-vis-public').onclick = () => {
+  el('dm-doc-vis').value = 'public';
+  el('dm-vis-secret').setAttribute('aria-pressed', 'false');
+  el('dm-vis-public').setAttribute('aria-pressed', 'true');
+};
+for (const btn of document.querySelectorAll('.pw-eye')) {
+  btn.onclick = () => {
+    const target = el(btn.dataset.target);
+    if (target) target.type = target.type === 'password' ? 'text' : 'password';
+  };
+}
+function setDrawerAddTab(mode) {
+  const isNew = mode !== 'existing';
+  el('drawer-tab-new').setAttribute('aria-pressed', String(isNew));
+  el('drawer-tab-existing').setAttribute('aria-pressed', String(!isNew));
+  el('new-character').hidden = !isNew;
+  el('attach-character').hidden = isNew;
+}
+el('drawer-tab-new').onclick = () => setDrawerAddTab('new');
 el('drawer-tab-existing').onclick = () => {
-  setAddCharTab('drawer', 'existing');
+  setDrawerAddTab('existing');
   populateUnassignedSelect(el('attach-select'), el('attach-empty'), el('attach-submit'));
 };
-el('picker-new-form').onsubmit = event => {
+function setDmAddTab(mode) {
+  const isNew = mode !== 'existing';
+  el('dm-add-tab-new').setAttribute('aria-pressed', String(isNew));
+  el('dm-add-tab-existing').setAttribute('aria-pressed', String(!isNew));
+  el('dm-new-char-form').hidden = !isNew;
+  el('dm-attach-char-form').hidden = isNew;
+}
+el('dm-add-char-btn').onclick = () => {
+  const box = el('dm-add-char-box');
+  box.hidden = !box.hidden;
+  if (!box.hidden) {
+    populateUnassignedSelect(el('dm-attach-select'), el('dm-attach-empty'), el('dm-attach-submit'));
+    el('dm-new-char-name').focus();
+  }
+};
+el('dm-add-cancel').onclick = () => { el('dm-add-char-box').hidden = true; };
+el('dm-attach-cancel').onclick = () => { el('dm-add-char-box').hidden = true; };
+el('dm-add-tab-new').onclick = () => setDmAddTab('new');
+el('dm-add-tab-existing').onclick = () => {
+  setDmAddTab('existing');
+  populateUnassignedSelect(el('dm-attach-select'), el('dm-attach-empty'), el('dm-attach-submit'));
+};
+el('dm-new-char-form').onsubmit = event => {
   event.preventDefault();
   run(async () => {
-    const res = await api('characters', {name: el('picker-new-name').value});
-    el('picker-new-name').value = '';
-    if (res.token) {
-      authToken = res.token;
-      sessionStorage.setItem('mordenkainen-token', authToken);
-    }
-    location.hash = '#character-' + res.id;
+    await api('characters', {
+      name: el('dm-new-char-name').value.trim(),
+      player_pin: el('dm-new-char-pin').value.trim(),
+    });
+    el('dm-new-char-name').value = '';
+    el('dm-new-char-pin').value = '';
+    el('dm-add-char-box').hidden = true;
     await refresh(true);
   });
 };
-el('picker-existing-form').onsubmit = event => {
+el('dm-attach-char-form').onsubmit = event => {
   event.preventDefault();
-  const cid = Number(el('picker-existing-select').value);
+  const cid = Number(el('dm-attach-select').value);
   if (!cid) return;
   run(async () => {
-    const res = await api('characters/attach', {character_id: cid});
-    if (res.token) {
-      authToken = res.token;
-      sessionStorage.setItem('mordenkainen-token', authToken);
-    }
-    location.hash = '#character-' + res.id;
+    await api('characters/attach', {character_id: cid});
+    el('dm-add-char-box').hidden = true;
     await refresh(true);
   });
 };
@@ -2547,8 +2811,12 @@ el('add-toggle').onclick = () => {
 el('new-character').onsubmit = event => {
   event.preventDefault();
   run(async () => {
-    const character = await api('characters', {name: el('new-name').value});
+    const character = await api('characters', {
+      name: el('new-name').value.trim(),
+      player_pin: el('new-pin').value.trim(),
+    });
     el('new-name').value = '';
+    el('new-pin').value = '';
     el('add-char-panel').hidden = true;
     location.hash = 'character-' + character.id;
     await refresh(true);
@@ -2742,10 +3010,7 @@ window.addEventListener('hashchange', () => {
   if (state) renderRoute(true);
 });
 function pollSync() {
-  if (busy || polling || document.visibilityState !== 'visible') return;
-  const inWorkspace = !el('workspace').hidden;
-  const inPicker = !el('char-picker').hidden && !el('picker-add-box').contains(document.activeElement);
-  if (!inWorkspace && !inPicker) return;
+  if (busy || polling || el('workspace').hidden || document.visibilityState !== 'visible') return;
   polling = true;
   refresh().catch(() => {}).finally(() => { polling = false; });
 }
