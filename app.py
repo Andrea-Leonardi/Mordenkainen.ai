@@ -1714,6 +1714,7 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
         if on_event:
             on_event(event)
 
+    emit({"type": "status", "stage": "searching"})
     t_start = time.perf_counter()
     history = [] if history is None else history
     campaign = get_campaign(campaign_id)
@@ -1765,7 +1766,9 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
     else:
         index_status = ""
     if not sources and not rules.strip() and not characters and not active_char and not party_roster and not manuals_ready and not sessions and not campaign_docs:
-        return {"answer": "No relevant passages found.", "sources": []}
+        empty_result = {"answer": "No relevant passages found.", "sources": []}
+        emit({"type": "done", **empty_result})
+        return empty_result
 
     collected_sources = []
     source_index = {}
@@ -1931,6 +1934,7 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
 
     response = ""
     if not can_use_tools:
+        emit({"type": "status", "stage": "generating"})
         response = ollama_chat(
             messages, max_output=750, think=None, on_token=stream_token, on_thinking=stream_think,
         ).get("content", "")
@@ -1939,6 +1943,7 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
         tools_supported = True
         empty_after_think = False
         for _ in range(max_steps):
+            emit({"type": "status", "stage": "generating"})
             try:
                 msg = ollama_chat(
                     messages, tools=MANUAL_TOOLS if tools_supported else None, max_output=950, think=None,
@@ -1948,10 +1953,14 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
                 err_low = str(error).lower()
                 if tools_supported and "does not support tools" in err_low:
                     tools_supported = False
+                    emit({"type": "reset"})
+                    emit({"type": "status", "stage": "generating"})
                     msg = ollama_chat(messages, max_output=750, think=None, on_token=stream_token, on_thinking=stream_think)
                 elif initial_images and ("vision" in err_low or "image" in err_low):
                     for m in messages:
                         m.pop("images", None)
+                    emit({"type": "reset"})
+                    emit({"type": "status", "stage": "generating"})
                     msg = ollama_chat(
                         messages, tools=MANUAL_TOOLS if tools_supported else None, max_output=950, think=None,
                         on_token=stream_token, on_thinking=stream_think,
@@ -2076,9 +2085,13 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
                     "images": [img_b64 for _, img_b64 in pending_images],
                 })
         if not response.strip() and not empty_after_think:
+            emit({"type": "reset"})
+            emit({"type": "status", "stage": "generating"})
             response = ollama_chat(messages, max_output=950, think=None, on_token=stream_token, on_thinking=stream_think).get("content", "")
         if not response.strip():
             print("[think] empty response after thinking, retrying direct synthesis with think=False", flush=True)
+            emit({"type": "reset"})
+            emit({"type": "status", "stage": "generating"})
             response = ollama_chat(messages, max_output=950, think=False, on_token=stream_token).get("content", "")
 
     response = clean_math_formatting(response)
@@ -3167,6 +3180,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Enter 1–1,000 characters.")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Accel-Buffering", "no")
                 self.send_header("Connection", "close")

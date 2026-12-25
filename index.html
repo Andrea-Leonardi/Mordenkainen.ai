@@ -326,6 +326,7 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 .compose-bar textarea { flex:1; min-width:0; min-height:2.4rem; max-height:9rem; resize:none; padding:.46rem .45rem; border:0; background:transparent; outline:none; line-height:1.45 }
 .compose-actions { display:flex; flex:none; gap:.28rem; align-items:center }
 .composer .send-button { display:inline-flex; align-items:center; justify-content:center; width:2.45rem; height:2.45rem; padding:0; margin:0; border-radius:.72rem; flex:none }
+.composer .send-button:disabled { opacity:.45; cursor:wait }
 .sheet-chat-title { display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap; margin-bottom:.7rem }
 .lang-row { display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap; margin-bottom:1.1rem }
 #login .brand { margin:0; font-size:1.75rem }
@@ -933,7 +934,7 @@ const I18N = {
     unloadedModelsMsg: names => `Freed local RAM/GPU: ${names.join(', ')}.`,
     nothingLoadedLocal: 'No model is currently loaded in local RAM/GPU.',
     modelAppliedUnloaded: names => `Active model updated (freed local RAM/GPU: ${names.join(', ')}).`,
-    stageThinking: 'Thinking…', stageSearch: 'Searching manuals & notes…',
+    stageThinking: 'Thinking…', stageGenerating: 'Generating answer…', stageSearch: 'Searching manuals & notes…',
     stageReadPage: 'Reading manual page…', stageInspectImage: 'Inspecting PDF page image…',
     stageReadSheet: 'Reading character sheet…',
   },
@@ -1052,7 +1053,7 @@ const I18N = {
     unloadedModelsMsg: names => `Scaricati da RAM/GPU locale: ${names.join(', ')}.`,
     nothingLoadedLocal: 'Nessun modello attualmente caricato su RAM/GPU locale.',
     modelAppliedUnloaded: names => `Modello attivo aggiornato (scaricato da RAM/GPU locale: ${names.join(', ')}).`,
-    stageThinking: 'Sto ragionando…', stageSearch: 'Cerco nei manuali e negli appunti…',
+    stageThinking: 'Sto ragionando…', stageGenerating: 'Elaboro la risposta…', stageSearch: 'Cerco nei manuali e negli appunti…',
     stageReadPage: 'Leggo la pagina del manuale…', stageInspectImage: 'Ispeziono la tabella sul PDF…',
     stageReadSheet: 'Consulto la scheda…',
   },
@@ -2870,6 +2871,7 @@ el('new-conversation').onclick = () => {
 function stageLabel(stage) {
   const d = t();
   if (stage === 'thinking') return d.stageThinking;
+  if (stage === 'generating') return d.stageGenerating;
   if (stage === 'search_manuals') return d.stageSearch;
   if (stage === 'read_page_text') return d.stageReadPage;
   if (stage === 'inspect_page_image') return d.stageInspectImage;
@@ -2911,24 +2913,29 @@ async function askStream(text, history, handlers) {
   const decoder = new TextDecoder();
   let buf = '';
   let finalData = null;
+  const processLine = rawLine => {
+    const line = rawLine.trim();
+    if (!line) return;
+    let ev;
+    try { ev = JSON.parse(line); } catch { return; }
+    if (ev.type === 'status' && handlers.onStatus) handlers.onStatus(ev.stage);
+    else if (ev.type === 'token' && handlers.onToken) handlers.onToken(ev.text || '');
+    else if (ev.type === 'reset' && handlers.onReset) handlers.onReset();
+    else if (ev.type === 'done') finalData = ev;
+    else if (ev.type === 'error') throw new Error(ev.error || t().httpError(500));
+  };
   while (true) {
     const {value, done} = await reader.read();
     if (done) break;
     buf += decoder.decode(value, {stream: true});
     let nl;
     while ((nl = buf.indexOf('\n')) !== -1) {
-      const line = buf.slice(0, nl).trim();
+      processLine(buf.slice(0, nl));
       buf = buf.slice(nl + 1);
-      if (!line) continue;
-      let ev;
-      try { ev = JSON.parse(line); } catch { continue; }
-      if (ev.type === 'status' && handlers.onStatus) handlers.onStatus(ev.stage);
-      else if (ev.type === 'token' && handlers.onToken) handlers.onToken(ev.text || '');
-      else if (ev.type === 'reset' && handlers.onReset) handlers.onReset();
-      else if (ev.type === 'done') finalData = ev;
-      else if (ev.type === 'error') throw new Error(ev.error || t().httpError(500));
     }
   }
+  buf += decoder.decode();
+  if (buf.trim()) processLine(buf);
   if (!finalData) throw new Error(t().httpError(500));
   return finalData;
 }
@@ -2938,32 +2945,49 @@ el('general-form').onsubmit = event => {
     const text = el('question').value.trim();
     if (!text) throw new Error(t().enterQuestion);
     const chat = el('general-chat');
+    const submitBtn = el('general-form').querySelector('button[type=submit]');
     bubble(chat, 'user', text);
     el('question').value = ''; sizeComposer(el('question'));
     let liveNode = thinkingBubble(chat, t().searchingSources);
     let streamBox = null;
     let streamedText = '';
+    const showThinking = label => {
+      if (!streamBox && liveNode._setLabel) {
+        liveNode._setLabel(label);
+        chat.scrollTop = chat.scrollHeight;
+        return;
+      }
+      streamedText = '';
+      streamBox = null;
+      const fresh = thinkingBubble(chat, label);
+      liveNode.replaceWith(fresh);
+      liveNode = fresh;
+      chat.scrollTop = chat.scrollHeight;
+    };
+    if (submitBtn) submitBtn.disabled = true;
     try {
       const data = await askStream(text, generalTurns.slice(-24), {
         onStatus(stage) {
-          if (!streamBox && liveNode._setLabel) liveNode._setLabel(stageLabel(stage));
+          const label = stageLabel(stage);
+          if (!streamBox || (stage !== 'thinking' && stage !== 'generating')) {
+            showThinking(label);
+          }
         },
         onToken(piece) {
+          streamedText += piece;
+          const visible = streamedText.replace(/^\s+/, '');
+          if (!visible) return;
           if (!streamBox) {
             liveNode.classList.remove('thinking');
+            liveNode._setLabel = null;
             streamBox = make('div', '', 'stream-text');
             liveNode.replaceChildren(make('span', t().assistant, 'speaker'), streamBox);
           }
-          streamedText += piece;
-          streamBox.textContent = streamedText;
+          streamBox.textContent = visible;
           chat.scrollTop = chat.scrollHeight;
         },
         onReset() {
-          streamedText = '';
-          streamBox = null;
-          const fresh = thinkingBubble(chat, t().searchingSources);
-          liveNode.replaceWith(fresh);
-          liveNode = fresh;
+          showThinking(t().searchingSources);
         },
       });
       liveNode.remove();
@@ -2972,6 +2996,8 @@ el('general-form').onsubmit = event => {
     } catch (error) {
       liveNode.remove();
       throw error;
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
     el('question').focus();
   });
