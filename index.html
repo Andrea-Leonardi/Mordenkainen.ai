@@ -652,7 +652,8 @@ const t = () => I18N[lang];
 const fieldLabel = key => (lang === 'it' && IT_FIELDS[key]) ? IT_FIELDS[key] : (state?.fields?.[key]?.label || key);
 const groupLabel = group => (lang === 'it' && IT_GROUPS[group]) ? IT_GROUPS[group] : group;
 let authToken = sessionStorage.getItem('mordenkainen-token') || '';
-let state, pending, editing, turns = [], generalTurns = [], busy = false, renderedId, editingSessionId = null;
+let state, pending, editing, turns = [], generalTurns = [], busy = false, renderedId, polling = false;
+const dirtySessionIds = new Set();
 let sheetObject, requestedImage, imageReady;
 let sheetPage = 1;
 let sheetEditMode = false, sheetDraft = null, sheetBase = null, sheetDraftCharId = null, sheetDraftVersion = null, sheetSavedFlash = false;
@@ -731,7 +732,7 @@ for (const btn of document.querySelectorAll('.lang-switch button')) {
 }
 
 async function api(path, body, allowPublic = false) {
-  const options = {headers: {}};
+  const options = {headers: {}, cache: 'no-store'};
   if (!allowPublic && authToken) options.headers['Authorization'] = 'Bearer ' + authToken;
   if (body !== undefined) {
     options.method = 'POST';
@@ -767,7 +768,7 @@ function signOut(clearHash = true) {
   state = undefined;
   pending = undefined;
   editing = undefined;
-  editingSessionId = null;
+  dirtySessionIds.clear();
   resetSheetEditState();
   generalTurns = [];
   turns = [];
@@ -1488,14 +1489,25 @@ function openEditor(character, group, entries, detail) {
 function renderSessions() {
   if (!state) return;
   const list = el('sessions-list');
+  const existingCards = new Map(
+    [...list.querySelectorAll('details.session-card')].map(n => [Number(n.dataset.sessionId), n])
+  );
   const openIds = new Set([...list.querySelectorAll('details[open]')].map(n => Number(n.dataset.sessionId)));
-  if (editingSessionId && openIds.has(editingSessionId)) return;
   const sessions = state.sessions || [];
   if (!sessions.length) {
+    dirtySessionIds.clear();
     list.replaceChildren(make('p', t().noSessionsYet, 'meta'));
     return;
   }
+  const activeIds = new Set(sessions.map(s => s.id));
+  for (const id of [...dirtySessionIds]) {
+    if (!activeIds.has(id)) dirtySessionIds.delete(id);
+  }
   const nodes = sessions.map((s, idx) => {
+    // Preserve any card with unsaved user edits untouched
+    if (dirtySessionIds.has(s.id) && existingCards.has(s.id)) {
+      return existingCards.get(s.id);
+    }
     const details = make('details', undefined, 'session-card');
     details.dataset.sessionId = String(s.id);
     details.open = openIds.has(s.id) || (!openIds.size && idx === 0);
@@ -1520,8 +1532,17 @@ function renderSessions() {
     grid.append(numWrap, titleWrap, dateWrap);
     const bodyArea = make('textarea', undefined, 'session-body');
     bodyArea.maxLength = 40000; bodyArea.value = s.body || '';
+    const checkDirty = () => {
+      const isDirty = Number(numInput.value) !== s.session_number
+        || titleInput.value !== s.title
+        || dateInput.value !== (s.session_date || '')
+        || bodyArea.value !== (s.body || '');
+      if (isDirty) dirtySessionIds.add(s.id);
+      else dirtySessionIds.delete(s.id);
+    };
     for (const inp of [numInput, titleInput, dateInput, bodyArea]) {
-      inp.addEventListener('focus', () => { editingSessionId = s.id; });
+      inp.addEventListener('input', checkDirty);
+      inp.addEventListener('change', checkDirty);
     }
     const msg = make('p', '', 'model-msg');
     const saveBtn = make('button', t().saveSessionBtn);
@@ -1531,7 +1552,7 @@ function renderSessions() {
     delBtn.onclick = () => {
       if (!confirm(t().confirmDeleteSession)) return;
       run(async () => {
-        editingSessionId = null;
+        dirtySessionIds.delete(s.id);
         await api('sessions/delete', {id: s.id});
         await refresh(true);
       });
@@ -1549,7 +1570,7 @@ function renderSessions() {
           session_date: dateInput.value.trim(),
           body: bodyArea.value,
         });
-        editingSessionId = null;
+        dirtySessionIds.delete(s.id);
         await refresh(true);
         el('status').textContent = '';
       }, t().saveSessionBtn + '…');
@@ -1716,7 +1737,21 @@ async function refresh(force = false) {
   el('index-status').hidden = Boolean(next.passages);
   el('index-status').textContent = t().noManuals;
   if (modelChanged || force) syncModelForm(force);
-  if (force || (changed && !sheetEditMode)) renderRoute(force);
+  if (force || (changed && !sheetEditMode)) {
+    renderRoute(force);
+  } else if (changed && sheetEditMode) {
+    renderMenu();
+    const fresh = active();
+    if (fresh && fresh.id === sheetDraftCharId && fresh.version !== sheetDraftVersion && !Object.keys(computeSheetDiff()).length) {
+      sheetBase = JSON.parse(JSON.stringify(fresh.fields));
+      sheetDraft = JSON.parse(JSON.stringify(fresh.fields));
+      sheetDraftVersion = fresh.version;
+      showSheetHeader(fresh.fields);
+      if (!editing) renderGroups(fresh);
+      renderSheetOverlay(sheetPage);
+      updateSheetEditControls();
+    }
+  }
   sessionStorage.setItem('mordenkainen-token', authToken);
   el('login').hidden = true;
   el('workspace').hidden = false;
@@ -2124,9 +2159,16 @@ el('model-form').onsubmit = event => {
   });
 };
 window.addEventListener('hashchange', () => { if (state) renderRoute(true); });
-setInterval(() => {
-  if (!busy && !el('workspace').hidden && document.visibilityState === 'visible') refresh().catch(() => {});
-}, 3000);
+function pollSync() {
+  if (busy || polling || el('workspace').hidden || document.visibilityState !== 'visible') return;
+  polling = true;
+  refresh().catch(() => {}).finally(() => { polling = false; });
+}
+setInterval(pollSync, 2000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') pollSync();
+});
+window.addEventListener('focus', pollSync);
 for (const id of ['question', 'request']) {
   const input = el(id);
   input.addEventListener('input', () => sizeComposer(input));
