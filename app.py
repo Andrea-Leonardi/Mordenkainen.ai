@@ -952,6 +952,15 @@ def retrieve_campaign_passages(db, question, campaign_id, role="player", source_
     return found
 
 
+SINGLE_TITLE_SKIP = {
+    "cosa", "come", "dove", "quale", "quali", "quanto", "quanti", "quante", "posso", "puoi",
+    "consigli", "consiglio", "conviene", "meglio", "migliore", "contro", "usare", "fare",
+    "incantesimo", "incantesimi", "regola", "regole", "mostro", "mostri", "arma", "armi",
+    "scheda", "personaggio", "campagna", "livello", "danno", "danni", "costo", "prezzo",
+    "spell", "spells", "rule", "rules", "monster", "weapon", "sheet", "best", "against", "level",
+}
+
+
 def retrieve(question, manual=None, limit=6, only_tables=False, campaign_id=None, role="player", scope="all"):
     words = re.findall(r"[^\W\d_]+", question.lower())
     words = [word for word in words if word not in STOP and len(word) > 1][:24]
@@ -974,11 +983,15 @@ def retrieve(question, manual=None, limit=6, only_tables=False, campaign_id=None
             return campaign_hits[:limit]
 
         and_query, or_query = fts_queries_for_words(words)
-        titles = list(dict.fromkeys(
-            " ".join(words[start:start + size])
-            for size in (3, 2)
-            for start in range(len(words) - size + 1)
-        )) or words
+        single_titles = [w for w in words if len(w) >= 4 and w not in SINGLE_TITLE_SKIP and w not in TABLE_INTENT_WORDS]
+        titles = list(dict.fromkeys([
+            *(
+                " ".join(words[start:start + size])
+                for size in (3, 2)
+                for start in range(len(words) - size + 1)
+            ),
+            *single_titles,
+        ])) or words
         looks_like_title = " OR ".join("(lower(body) || ' ') LIKE ?" for _ in titles)
         extra_filters = ""
         extra_params = []
@@ -1062,7 +1075,7 @@ def retrieve(question, manual=None, limit=6, only_tables=False, campaign_id=None
             seen.add(key)
             page_counts[page_key] = page_counts.get(page_key, 0) + 1
             raw_body = row["body"]
-            if not found and row["title_rank"] == 0:
+            if len(found) < 2 and row["title_rank"] == 0:
                 nearby = db.execute("""
                     SELECT body FROM passages
                     WHERE rowid BETWEEN ? AND ? AND source=? AND page=?
@@ -1074,17 +1087,18 @@ def retrieve(question, manual=None, limit=6, only_tables=False, campaign_id=None
                 "page": row["page"],
                 "body": clean_passage_text(raw_body),
                 "has_table": has_html_table(raw_body),
+                "title_match": row["title_rank"] == 0,
                 "visibility": "manual",
             })
             if len(found) == manual_budget:
                 break
 
         if campaign_hits:
-            if found and (found[0].get("has_table") or "end_page" in found[0]):
-                combined = [*found[:max(1, limit - len(campaign_hits))], *campaign_hits]
+            if found and (found[0].get("has_table") or "end_page" in found[0] or found[0].get("title_match")):
+                combined = [*found[:max(2, limit - min(len(campaign_hits), 2))], *campaign_hits[:2]]
             else:
-                combined = [*campaign_hits[:3], *found]
-            return combined[:max(limit, len(campaign_hits) + 2)]
+                combined = [*campaign_hits[:2], *found]
+            return combined[:limit]
     return found
 
 
@@ -1196,7 +1210,8 @@ THINK_UNSUPPORTED = set()
 
 def ollama_chat(messages, schema=None, tools=None, max_output=650, timeout=180, think=False, on_token=None, on_thinking=None):
     think_val = resolve_think_value(think)
-    effective_predict = max_output + 1800 if think_val else max_output
+    think_budget = 650 if think_val == "low" else 1800
+    effective_predict = max_output + think_budget if think_val else max_output
     headers = {
         "Content-Type": "application/json",
         "User-Agent": "MordenkainenAI/1.0",
@@ -1859,12 +1874,17 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
     latest_user_msg = {"role": "user", "content": latest_user_text}
     if initial_images:
         latest_user_msg["images"] = initial_images
+    think_hint = (
+        " THINKING BUDGET: Keep internal reasoning ultra-brief (at most 2-3 short lines, under 50 words): "
+        "verify exact table rows, numbers, and character spells, then answer immediately."
+        if resolve_think_value(None) == "low" else ""
+    )
     # Stable prefix in system + real conversation turns -> maximizes Ollama KV-cache reuse
     messages = [
         {
             "role": "system",
             "content": (
-                ANSWER_SYSTEM_PROMPT + role_note
+                ANSWER_SYSTEM_PROMPT + role_note + think_hint
                 + "\n\nCAMPAIGN CONTEXT:\n" + json.dumps(static_ctx, ensure_ascii=False)
             ),
         },
