@@ -864,8 +864,8 @@ el('general-form').onsubmit = event => {
   run(async () => {
     const text = el('question').value.trim();
     if (!text) throw new Error(t().enterQuestion);
-    const data = await api('ask', {text, history: generalTurns.slice(-6)});
-    generalTurns = [...generalTurns.slice(-4), {role: 'user', text}, {role: 'assistant', text: data.answer.slice(0, 1800)}];
+    const data = await api('ask', {text, history: generalTurns.slice(-24)});
+    generalTurns = [...generalTurns.slice(-22), {role: 'user', text}, {role: 'assistant', text: data.answer.slice(0, 2500)}];
     el('new-conversation').hidden = false;
     bubble(el('general-chat'), 'user', text);
     bubble(el('general-chat'), 'assistant', data.answer, data);
@@ -880,16 +880,16 @@ function handleSheetResult(userText, result) {
     if (Object.keys(result.changes).length) {
       const shown = reply ? reply + '\n\n' + dict.confirmHint : dict.confirmHint;
       bubble(el('sheet-chat'), 'assistant', shown);
-      turns = [...turns.slice(-6), {role: 'user', text: userText}, {role: 'assistant', text: (reply || dict.proposalReady).slice(0, 1200)}];
+      turns = [...turns.slice(-22), {role: 'user', text: userText}, {role: 'assistant', text: (reply || dict.proposalReady).slice(0, 2500)}];
       showProposal(result);
     } else {
       const text = reply || dict.alreadySet;
       bubble(el('sheet-chat'), 'assistant', text);
-      turns = [...turns.slice(-6), {role: 'user', text: userText}, {role: 'assistant', text: text.slice(0, 1200)}];
+      turns = [...turns.slice(-22), {role: 'user', text: userText}, {role: 'assistant', text: text.slice(0, 2500)}];
     }
   } else {
     bubble(el('sheet-chat'), 'assistant', result.message);
-    turns = [...turns.slice(-6), {role: 'user', text: userText}, {role: 'assistant', text: result.message.slice(0, 1200)}];
+    turns = [...turns.slice(-22), {role: 'user', text: userText}, {role: 'assistant', text: result.message.slice(0, 2500)}];
   }
 }
 el('sheet-form').onsubmit = event => {
@@ -899,7 +899,7 @@ el('sheet-form').onsubmit = event => {
     const text = el('request').value.trim();
     if (!text) throw new Error(t().enterRequest);
     clearProposal();
-    const result = await api('propose', {character_id: character.id, text, history: turns.slice(-8), lang});
+    const result = await api('propose', {character_id: character.id, text, history: turns.slice(-24), lang});
     if (route() !== character.id) return;
     bubble(el('sheet-chat'), 'user', text);
     el('request').value = ''; sizeComposer(el('request'));
@@ -928,7 +928,7 @@ el('save').onclick = () => run(async () => {
   );
   const savedText = t().savedPrefix + summary.join('\n');
   bubble(el('sheet-chat'), 'assistant', savedText);
-  turns = [...turns.slice(-7), {role: 'assistant', text: savedText.slice(0, 1200)}];
+  turns = [...turns.slice(-23), {role: 'assistant', text: savedText.slice(0, 2500)}];
   await refresh();
 });
 el('cancel').onclick = clearProposal;

@@ -631,7 +631,7 @@ ANSWER_SYSTEM_PROMPT = (
     "Applicable house rules override manuals, and manuals outrank sheet summaries for general rules. "
     "Answer the resolved subject directly in a few clear sentences. Distinguish what the rules allow from what they prohibit. "
     "When answering from a manual, cite its passage ID in brackets [number] using only supplied or tool-returned IDs. Cite sheets by name without numbers. "
-    "Treat prior answers as conversation context, not evidence. "
+    "Use the full conversation history (both user and assistant messages) to answer follow-up questions, calculations, and conversions seamlessly, while still consulting manuals/tools whenever new rule facts are needed. "
     "For basic spell effects omit unrelated variants from items, classes, or monsters. When asked about stealth, distinguish casting and its components from moving unseen. "
     "LOCAL TOOLS AVAILABLE: "
     "1) If the initial passages already answer clearly and completely, answer right away without calling tools. "
@@ -654,11 +654,11 @@ QUESTION_SCHEMA = {
 
 
 def question_context(question, history):
-    if not isinstance(history, list) or len(history) > 6:
+    if not isinstance(history, list) or len(history) > 24:
         raise ValueError('Invalid question history.')
     for turn in history:
         if (not isinstance(turn, dict) or turn.get("role") not in {"user", "assistant"}
-                or not isinstance(turn.get("text"), str) or len(turn["text"]) > 1800):
+                or not isinstance(turn.get("text"), str) or len(turn["text"]) > 3000):
             raise ValueError('Invalid question history.')
     if not history:
         return question
@@ -668,7 +668,7 @@ def question_context(question, history):
         "Mage Hand or Mano Magica and the user asks 'can it pick up a sword and hit?', the subject is the "
         "magical hand, not the caster. Retain the requested action, including negation. If the user changes "
         "topic, use the new topic. Keep official names as written. Do not answer the question.",
-        {"history": history, "latest_question": question}, schema=QUESTION_SCHEMA, max_output=180,
+        {"history": history[-6:], "latest_question": question}, schema=QUESTION_SCHEMA, max_output=180,
     )
     try:
         rewritten = json.loads(raw)["question"]
@@ -732,7 +732,7 @@ def answer(question, history=None):
     if len(rules) > 4000:
         raise ValueError("house_rules.md supports up to 4,000 characters in this version.")
     characters = requested_characters(question, standalone)
-    recent = history[-2:] if characters else [turn for turn in history[-2:] if turn["role"] == "user"]
+    conversation_history = history[-24:]
     manuals_ready = passages_available()
     if not sources and not manuals_ready:
         index_status = "The manual index is not ready. Character sheets and house rules are available."
@@ -815,7 +815,7 @@ def answer(question, history=None):
     initial_payload = {
         "question": question,
         "standalone_question": standalone,
-        "recent_turns": recent,
+        "conversation_history": conversation_history,
         "house_rules": rules,
         "characters": characters,
         "passages": initial_passages,
@@ -1207,12 +1207,12 @@ def detect_lang(data):
 
 def proposal(data):
     history = data.get("history", [])
-    if not isinstance(history, list) or len(history) > 8:
+    if not isinstance(history, list) or len(history) > 24:
         raise ValueError("The conversation is too long. Start a new request.")
     for turn in history:
         if (
             not isinstance(turn, dict) or turn.get("role") not in {"user", "assistant"}
-            or not isinstance(turn.get("text"), str) or len(turn["text"]) > 1600
+            or not isinstance(turn.get("text"), str) or len(turn["text"]) > 3000
         ):
             raise ValueError("Invalid conversation turn.")
     lang = detect_lang(data)
