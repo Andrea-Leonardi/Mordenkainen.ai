@@ -743,7 +743,10 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 </select>
 </div>
 </div>
+<div class="buttons" style="margin-top:.2rem">
 <button type="submit" data-i18n="applyModel">Apply model</button>
+<button type="button" class="secondary" id="unload-local-btn" data-i18n="unloadLocalBtn">Free local RAM/GPU</button>
+</div>
 <p id="model-msg" class="model-msg" role="status"></p>
 </form>
 </section>
@@ -925,6 +928,10 @@ const I18N = {
     openSheetBtn: 'Open sheet →',
     dmDangerHint: 'Permanent deletion requires double confirmation and removes the character from the database forever.',
     uploadDocHeading: 'Upload document', visPublicShort: 'Public',
+    unloadLocalBtn: 'Free local RAM/GPU',
+    unloadedModelsMsg: names => `Freed local RAM/GPU: ${names.join(', ')}.`,
+    nothingLoadedLocal: 'No model is currently loaded in local RAM/GPU.',
+    modelAppliedUnloaded: names => `Active model updated (freed local RAM/GPU: ${names.join(', ')}).`,
   },
   it: {
     pinLabel: 'PIN della campagna', signIn: 'Entra',
@@ -1037,6 +1044,10 @@ const I18N = {
     openSheetBtn: 'Apri scheda →',
     dmDangerHint: 'L’eliminazione definitiva richiede doppia conferma e cancella la scheda dal database per sempre.',
     uploadDocHeading: 'Carica documento', visPublicShort: 'Pubblico',
+    unloadLocalBtn: 'Libera RAM/GPU locale',
+    unloadedModelsMsg: names => `Scaricati da RAM/GPU locale: ${names.join(', ')}.`,
+    nothingLoadedLocal: 'Nessun modello attualmente caricato su RAM/GPU locale.',
+    modelAppliedUnloaded: names => `Modello attivo aggiornato (scaricato da RAM/GPU locale: ${names.join(', ')}).`,
   },
 };
 const IT_FIELDS = {
@@ -3046,7 +3057,17 @@ el('model-form').onsubmit = event => {
     state.model = updated.model;
     renderModelBadge();
     el('model-custom').value = '';
-    msg.textContent = t().modelApplied;
+    const unloaded = updated.unloaded_local || [];
+    msg.textContent = unloaded.length ? t().modelAppliedUnloaded(unloaded) : t().modelApplied;
+  });
+};
+el('unload-local-btn').onclick = () => {
+  const msg = el('model-msg');
+  msg.classList.remove('err');
+  run(async () => {
+    const res = await api('models/unload-local', {});
+    const unloaded = res.unloaded || [];
+    msg.textContent = unloaded.length ? t().unloadedModelsMsg(unloaded) : t().nothingLoadedLocal;
   });
 };
 window.addEventListener('hashchange', () => {

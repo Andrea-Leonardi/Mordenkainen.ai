@@ -107,6 +107,35 @@ def fetch_ollama_models(url):
     return {"url": target, "models": models}
 
 
+def unload_local_ollama_models():
+    """Evict all models currently loaded in local Ollama RAM/VRAM via keep_alive=0."""
+    unloaded = []
+    try:
+        req = urllib.request.Request(f"{LOCAL_OLLAMA_URL}/api/ps", headers={"User-Agent": "MordenkainenAI/1.0"})
+        with urllib.request.urlopen(req, timeout=3) as response:
+            payload = json.load(response)
+    except Exception:
+        return unloaded
+    for item in payload.get("models") or []:
+        name = (item.get("name") or item.get("model") or "").strip()
+        if not name:
+            continue
+        try:
+            body = json.dumps({"model": name, "keep_alive": 0}).encode("utf-8")
+            u_req = urllib.request.Request(
+                f"{LOCAL_OLLAMA_URL}/api/generate",
+                data=body,
+                headers={"Content-Type": "application/json", "User-Agent": "MordenkainenAI/1.0"},
+            )
+            with urllib.request.urlopen(u_req, timeout=5) as resp:
+                resp.read()
+            unloaded.append(name)
+            print(f"[ollama-local] unloaded from RAM/VRAM: {name}", flush=True)
+        except Exception as error:
+            print(f"[ollama-local] unload failed for {name}: {error}", flush=True)
+    return unloaded
+
+
 def update_model_config(data):
     global MODEL, CONTEXT, THINK, OLLAMA_URL, REMOTE_OLLAMA_URL
     mode = str(data.get("mode") or "").strip().lower()
@@ -140,7 +169,8 @@ def update_model_config(data):
         CONTEXT = next_context
         THINK = next_think
     print(f"[config] Ollama: {OLLAMA_URL} | Model: {MODEL} | Context: {CONTEXT} | Think: {THINK}", flush=True)
-    return model_config_state()
+    unloaded = unload_local_ollama_models() if mode == "remote" else []
+    return {**model_config_state(), "unloaded_local": unloaded}
 PROPOSAL_KEY = secrets.token_bytes(32)
 SESSION_KEY = secrets.token_bytes(32)
 STOP = set("the a an how long does do is are can what when where which for of to in on and from my your please a e o di da dei del della delle degli il lo la le gli i un una quanto quale quali che come con per al alla si posso nel dura cosa se usare usa quando ha è".split())
@@ -2992,6 +3022,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.require_role(sess, "dm"):
                     return
                 self.send(update_model_config(data))
+            elif self.path == "/api/models/unload-local":
+                if not self.require_role(sess, "dm"):
+                    return
+                self.send({"unloaded": unload_local_ollama_models()})
             elif self.path == "/api/dm/upload":
                 if not self.require_role(sess, "dm"):
                     return
@@ -3033,6 +3067,7 @@ def main():
         OLLAMA_URL = normalize_ollama_url(args.ollama_url)
         if not is_local_ollama_url(OLLAMA_URL):
             REMOTE_OLLAMA_URL = OLLAMA_URL
+            unload_local_ollama_models()
     if args.model:
         MODEL = args.model.strip()
     if args.context:
