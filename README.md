@@ -4,8 +4,8 @@ A local-first campaign assistant for D&D tables. Run it on a Windows PC, open it
 
 ## What you can do
 
-- **Ask campaign questions.** Search your own PDFs and house rules, and inspect the retrieved passages with their PDF page numbers. Character sheets are consulted when explicitly requested.
-- **Manage character sheets.** Create a sheet, edit its fields directly, or ask the local model to change it in natural language. The app shows the proposed differences before saving. Open sheets refresh as other players update them.
+- **Ask campaign questions.** Search your own PDFs and house rules with local agentic tools (`search_manuals`, `read_page_text`, `inspect_page_image`) and automatic PDF-page vision for tables when OCR rows are misaligned. Character sheets are consulted automatically when referenced (including follow-up turns).
+- **Manage character sheets.** Create a sheet, edit fields directly, ask questions about your character, trigger a one-click **Long rest**, or update HP/damage/healing/spell slots/hit dice/inventory in natural language with conversational explanations before saving. Open sheets refresh as other players update them.
 - **Use a familiar sheet layout.** Supply a compatible blank, three-page D&D 5e (2014) character sheet PDF to render live values on its artwork. The built-in form works immediately without a template.
 
 ## Quick start
@@ -52,9 +52,25 @@ The first OCR run downloads PaddleOCR models. Set `OCR_LANGUAGE` in `.env` to ma
 | `DND_ACCESS_CODE` | Generated at startup | Shared web-app access code. |
 | `DND_MODEL` | `qwen3.5:9b` | Model available on your Ollama server. |
 | `DND_CONTEXT` | `8192` | Maximum context configured for inference. |
-| `OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama server URL. |
+| `DND_THINK` | `low` | Reasoning effort (`off`, `low`, `medium`, `high`, `on`). |
+| `OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama server URL (also accepts `DND_OLLAMA_URL` or `--ollama-url`). |
 | `OLLAMA_API_KEY` | Empty | Optional bearer token for an authenticated Ollama-compatible endpoint. |
 | `OCR_LANGUAGE` | `en` | PaddleOCR recognition language. |
+
+You can also override connection settings per session via CLI flags:
+
+```powershell
+python app.py --host 0.0.0.0 --ollama-url https://xxxx.trycloudflare.com --model qwen4:35b-a3b-q4_K_M --context 16384 --think low
+```
+
+## Optional: run larger models on Google Colab
+
+To run larger multimodal models (such as `qwen4:35b-a3b-q4_K_M`, `qwen3.5:27b`, or `gemma4:26b`) on a 24 GB Colab GPU while keeping your campaign database, manuals, and LAN web app on your PC:
+
+1. Upload `colab_ollama.ipynb` to Google Colab and choose **Runtime → Change runtime type → L4 GPU**.
+2. Pick a model and click **Runtime → Run all**.
+3. Copy the printed `python app.py --host 0.0.0.0 --ollama-url ...` command into your terminal.
+4. When your session ends, click **Runtime → Disconnect and delete runtime** on Colab.
 
 The default setup keeps inference and campaign data local. A remote `OLLAMA_URL` sends prompts and relevant campaign excerpts to that endpoint. Back up `campaign.sqlite3` and your document folder before moving the campaign to another machine.
 
