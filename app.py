@@ -1286,6 +1286,34 @@ MANUAL_TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_character_sheet",
+            "description": (
+                "Read the structured D&D 5e character sheet (abilities, HP, AC, spells, spell slots, attacks, "
+                "equipment, coins, proficiencies, features, backstory). Call this whenever the user asks a "
+                "first-person or character-specific question (e.g., which spell/weapon to use, remaining slots, "
+                "proficiencies, HP, coins, skills, tactics) or asks about a party member. "
+                "For players, automatically returns the active player's own sheet."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "character_name": {
+                        "type": "string",
+                        "description": "Optional character name (DM only; ignored for players who only access their own sheet).",
+                    },
+                    "section": {
+                        "type": "string",
+                        "enum": ["all", "combat_spells", "skills_stats", "equipment", "backstory"],
+                        "description": "Optional section filter (default: all).",
+                    },
+                },
+                "required": [],
+            },
+        },
+    },
 ]
 
 ANSWER_SYSTEM_PROMPT = (
@@ -1302,6 +1330,7 @@ ANSWER_SYSTEM_PROMPT = (
     "3) If a passage has has_table=true and the question asks for table values (prices, weights, damage, levels, stats) or OCR looks misaligned, "
     "call inspect_page_image(manual, page) to read directly from the PDF image. "
     "4) If text is cut off or continues, call read_page_text(manual, page). "
+    "5) If the user asks a personal/tactical question in the first person (e.g. which spell or attack to use, remaining slots, proficiencies, equipment, HP, skills) or asks about a character, call get_character_sheet() to inspect their exact sheet before answering. "
     "D&D 5e currency conversions: 1 sp/ma = 10 cp/mr; 1 ep/me = 5 sp/ma = 50 cp/mr; 1 gp/mo = 10 sp/ma = 100 cp/mr; 1 pp/mp = 10 gp/mo. Verify currency conversions carefully. "
     "Never use LaTeX, $ symbols, or \\text{} for math: write calculations in plain text (e.g. 20 × 5 = 100). "
     "Keep any internal reasoning brief and focused before answering. Explain any missing evidence and never invent pages, prices, or rules."
@@ -1370,6 +1399,141 @@ def requested_characters(question, standalone, campaign_id=1, character_id=None)
     return [character_context(character, standalone) for character in requested]
 
 
+def format_sheet_for_tool(character, section="all"):
+    f = character["fields"]
+    sec = str(section or "all").strip().lower()
+    if sec not in ("all", "combat_spells", "skills_stats", "equipment", "backstory"):
+        sec = "all"
+    out = {
+        "name": f["name"],
+        "class": " ".join(filter(None, (f["class_name"], str(f["level"]), f"({f['subclass']})" if f["subclass"] else ""))),
+        "ancestry": f["ancestry"],
+    }
+    if sec in ("all", "combat_spells"):
+        out["combat"] = {
+            "armor_class": f["armor_class"],
+            "hp": f"{f['hp']}/{f['max_hp']}" + (f" (+{f['temp_hp']} temp)" if f["temp_hp"] else ""),
+            "initiative": f["initiative"],
+            "speed": f["speed"],
+            "hit_dice": f"{f['hit_dice_current']} / {f['hit_dice_total']}".strip(" /"),
+        }
+        for k in ("attacks", "combat_notes", "conditions", "features", "feats"):
+            if f.get(k):
+                out[k] = f[k]
+        spell_info = {}
+        for k in ("spellcasting_ability", "spell_dc", "spell_attack", "cantrips", "prepared_spells",
+                  "known_spells", "rituals", "spell_notes", "concentration", "grimoire_summary"):
+            if f.get(k) not in ("", 0, None):
+                spell_info[k] = f[k]
+        slots = {}
+        for used_k, tot_k in SLOT_LIMITS:
+            tot = f.get(tot_k, 0)
+            if tot > 0:
+                lvl = used_k.split("_")[1]
+                slots[f"level_{lvl}"] = f"{tot - f.get(used_k, 0)}/{tot} remaining"
+        if slots:
+            spell_info["spell_slots"] = slots
+        if spell_info:
+            out["spells"] = spell_info
+    if sec in ("all", "skills_stats"):
+        abilities = {}
+        for ab in ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"):
+            score = f[ab]
+            mod = (score - 10) // 2
+            abilities[ab] = f"{score} ({mod:+d})"
+        out["abilities"] = abilities
+        out["proficiency_bonus"] = f"+{f['proficiency_bonus']}"
+        out["passive_perception"] = f["passive_perception"]
+        for k in ("save_proficiencies", "saving_throw_notes", "skill_proficiencies",
+                  "weapon_proficiencies", "armor_proficiencies", "tools", "languages"):
+            if f.get(k):
+                out[k] = f[k]
+        if sec == "skills_stats":
+            out["skills"] = {
+                FIELDS[k]["label"]: f"{f[k]:+d}"
+                for k, meta in FIELDS.items()
+                if meta["group"] == "Skills" and k != "skill_proficiencies"
+            }
+    if sec in ("all", "equipment"):
+        coins = {
+            abbr: f[k]
+            for k, abbr in (("platinum", "pp"), ("gold", "gp"), ("electrum", "ep"), ("silver", "sp"), ("copper", "cp"))
+            if f.get(k, 0) > 0
+        }
+        if coins:
+            out["coins"] = coins
+        for k in ("equipment", "treasure", "weapon_proficiencies", "armor_proficiencies", "tools"):
+            if f.get(k):
+                out[k] = f[k]
+    if sec in ("all", "backstory"):
+        for k in ("background", "alignment", "personality", "ideals", "bonds", "flaws",
+                  "allies", "backstory", "notes", "familiar", "portent"):
+            if f.get(k):
+                out[k] = f[k]
+    return out
+
+
+def read_character_sheet_tool(campaign_id, role="player", bound_char_id=None, character_name=None, section="all"):
+    with database() as db:
+        if role == "player":
+            if bound_char_id is None:
+                return {"error": "No character bound to this player session."}
+            row = db.execute(
+                "SELECT * FROM characters WHERE id=? AND campaign_id=?",
+                (bound_char_id, campaign_id),
+            ).fetchone()
+            if row is None:
+                return {"error": "Active player character not found."}
+            return {"character": format_sheet_for_tool(character_data(row), section=section)}
+        rows = db.execute(
+            "SELECT * FROM characters WHERE campaign_id=? ORDER BY name",
+            (campaign_id,),
+        ).fetchall()
+    roster = [character_data(row) for row in rows]
+    if not roster:
+        return {"characters": [], "note": "No characters in this campaign."}
+    if isinstance(character_name, str) and character_name.strip():
+        needle = character_name.strip().casefold()
+        matches = [
+            c for c in roster
+            if needle == c["fields"]["name"].casefold()
+            or needle in c["fields"]["name"].casefold()
+            or c["fields"]["name"].casefold().split()[0] == needle
+        ]
+        if matches:
+            return {"characters": [format_sheet_for_tool(c, section=section) for c in matches]}
+        return {
+            "error": f"Character '{character_name}' not found.",
+            "available_characters": [c["fields"]["name"] for c in roster],
+        }
+    return {"characters": [format_sheet_for_tool(c, section=section) for c in roster]}
+
+
+def active_character_identity(campaign_id, role="player", character_id=None):
+    with database() as db:
+        if role == "player" and character_id is not None:
+            row = db.execute(
+                "SELECT id, name, level, profile FROM characters WHERE id=? AND campaign_id=?",
+                (character_id, campaign_id),
+            ).fetchone()
+            if not row:
+                return None, []
+            s = character_summary(row)
+            bits = [s["class_name"] and f"{s['class_name']} {s['level']}", s["subclass"], s["ancestry"]]
+            label = f"{s['name']} ({' · '.join(b for b in bits if b)})" if any(bits) else s["name"]
+            return {"name": s["name"], "summary": label}, []
+        rows = db.execute(
+            "SELECT id, name, level, profile FROM characters WHERE campaign_id=? ORDER BY name",
+            (campaign_id,),
+        ).fetchall()
+    party = []
+    for row in rows:
+        s = character_summary(row)
+        bits = [s["class_name"] and f"{s['class_name']} {s['level']}", s["subclass"]]
+        party.append(f"{s['name']} ({' · '.join(b for b in bits if b)})" if any(bits) else s["name"])
+    return None, party
+
+
 def answer(question, history=None, campaign_id=1, role="player", character_id=None):
     history = [] if history is None else history
     campaign = get_campaign(campaign_id)
@@ -1400,7 +1564,7 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
             else:
                 sources = [*sources[:1], item, *(entry for entry in sources[1:] if entry != item)][:6]
     rules = campaign.get("house_rules", "")
-    characters = requested_characters(question, standalone, campaign_id=campaign_id, character_id=character_id)
+    active_char, party_roster = active_character_identity(campaign_id, role=role, character_id=character_id)
     conversation_history = history[-24:]
     manuals_ready = passages_available()
     sessions = list_sessions(campaign_id)
@@ -1411,11 +1575,13 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
     ]
     campaign_docs = available_campaign_documents(campaign_id, role=role)
     doc_names = [("[DM] " if d["visibility"] == "dm" else "") + d["name"] for d in campaign_docs]
+    can_use_tools = manuals_ready or bool(sessions) or bool(campaign_docs) or bool(active_char) or bool(party_roster)
+    characters = [] if can_use_tools else requested_characters(question, standalone, campaign_id=campaign_id, character_id=character_id)
     if not sources and not manuals_ready and not sessions and not campaign_docs:
         index_status = "The manual index is not ready. Character sheets and house rules are available."
     else:
         index_status = ""
-    if not sources and not rules.strip() and not characters and not manuals_ready and not sessions and not campaign_docs:
+    if not sources and not rules.strip() and not characters and not active_char and not party_roster and not manuals_ready and not sessions and not campaign_docs:
         return {"answer": "No relevant passages found.", "sources": []}
 
     collected_sources = []
@@ -1490,12 +1656,22 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
             passage_view["end_page"] = item["end_page"]
         initial_passages.append(passage_view)
 
-    role_note = (
-        " You are currently assisting the DUNGEON MASTER (DM): you may freely consult and cite private [DM] campaign documents, "
-        "adventure modules, session notes, and party character sheets."
-        if role == "dm" else
-        " You are assisting PLAYERS: answer strictly using manuals, house rules, session notes, public campaign documents, and character sheets."
-    )
+    if role == "dm":
+        role_note = (
+            " You are currently assisting the DUNGEON MASTER (DM): you may freely consult and cite private [DM] campaign documents, "
+            "adventure modules, session notes, and party character sheets via get_character_sheet(character_name)."
+        )
+    elif active_char:
+        role_note = (
+            f" You are assisting the player controlling {active_char['summary']}. "
+            f"Whenever the user speaks in the first person (e.g. 'I', 'my', 'mi conviene', 'posso usare', 'i miei incantesimi/slot/soldi/oggetti'), "
+            f"they refer to {active_char['name']}: call get_character_sheet() to read their exact spells, slots, stats, proficiencies, and equipment before answering. "
+            "Answer strictly using manuals, house rules, session notes, public campaign documents, and their own sheet."
+        )
+    else:
+        role_note = (
+            " You are assisting PLAYERS: answer strictly using manuals, house rules, session notes, public campaign documents, and character sheets."
+        )
     initial_payload = {
         "campaign": campaign["name"],
         "role": role,
@@ -1505,11 +1681,16 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
         "house_rules": rules,
         "campaign_sessions_available": session_index,
         "campaign_documents_available": doc_names,
-        "characters": characters,
         "passages": initial_passages,
         "manual_index_status": index_status,
         "answer_focus": focus,
     }
+    if active_char:
+        initial_payload["active_player_character"] = active_char["summary"]
+    elif party_roster:
+        initial_payload["party_characters"] = party_roster
+    if characters:
+        initial_payload["characters"] = characters
     first_user_text = json.dumps(initial_payload, ensure_ascii=False)
     if initial_image_labels:
         first_user_text = (
@@ -1526,7 +1707,6 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
     ]
 
     response = ""
-    can_use_tools = manuals_ready or bool(sessions) or bool(campaign_docs)
     if not can_use_tools:
         response = ollama_chat(messages, max_output=750, think=None).get("content", "")
     else:
@@ -1632,6 +1812,14 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
                                 "resolution": f"{rendered['width']}x{rendered['height']}",
                                 "note": "High-resolution page image attached in the following user message.",
                             }
+                    elif name == "get_character_sheet":
+                        tool_result = read_character_sheet_tool(
+                            campaign_id,
+                            role=role,
+                            bound_char_id=character_id,
+                            character_name=args.get("character_name"),
+                            section=args.get("section", "all"),
+                        )
                     else:
                         tool_result = {"error": f"Unknown tool: {name}"}
                 except (ValueError, TypeError, OSError) as error:
