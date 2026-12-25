@@ -227,6 +227,13 @@ main { width: 100%; max-width: 103rem; margin-inline: auto; padding: clamp(.9rem
 .transcript:empty { display: none }
 .bubble { padding: .75rem .9rem; background: #22232e; border: 1px solid var(--line); border-radius: .65rem; overflow-wrap: anywhere }
 .bubble.user { background: #30291f; border-color: #514430; margin-left: clamp(.5rem,5vw,3.8rem); white-space: pre-wrap }
+.bubble.thinking { color: var(--muted) }
+.thinking-row { display: inline-flex; align-items: center; gap: .5rem; font-size: .92rem }
+.thinking-dots { display: inline-flex; align-items: center; gap: .24rem }
+.thinking-dots i { display: block; width: .38rem; height: .38rem; border-radius: 50%; background: var(--gold); opacity: .35; animation: thinkPulse 1.2s infinite ease-in-out }
+.thinking-dots i:nth-child(2) { animation-delay: .2s }
+.thinking-dots i:nth-child(3) { animation-delay: .4s }
+@keyframes thinkPulse { 0%, 80%, 100% { opacity: .28; transform: scale(.82) } 40% { opacity: 1; transform: scale(1.1) } }
 .bubble .speaker { display: block; color: var(--gold); font-size: .78rem; font-weight: 700; margin-bottom: .24rem }
 .bubble p { margin: .37rem 0 }
 .bubble blockquote { margin:.5rem 0; padding:.2rem .65rem; border-left:2px solid var(--gold); color:var(--muted) }
@@ -2842,18 +2849,39 @@ el('new-conversation').onclick = () => {
   el('question').value = ''; sizeComposer(el('question'));
   el('question').focus();
 };
+function thinkingBubble(container, label) {
+  const node = make('div', undefined, 'bubble assistant thinking');
+  node.append(make('span', t().assistant, 'speaker'));
+  const row = make('div', undefined, 'thinking-row');
+  const dots = make('span', undefined, 'thinking-dots');
+  dots.setAttribute('aria-hidden', 'true');
+  dots.append(make('i'), make('i'), make('i'));
+  row.append(dots, make('span', label));
+  node.append(row);
+  container.append(node);
+  container.scrollTop = container.scrollHeight;
+  return node;
+}
 el('general-form').onsubmit = event => {
   event.preventDefault();
   run(async () => {
     const text = el('question').value.trim();
     if (!text) throw new Error(t().enterQuestion);
-    const data = await api('ask', {text, history: generalTurns.slice(-24)});
-    generalTurns = [...generalTurns.slice(-22), {role: 'user', text}, {role: 'assistant', text: data.answer.slice(0, 2500)}];
-    bubble(el('general-chat'), 'user', text);
-    bubble(el('general-chat'), 'assistant', data.answer, data);
+    const chat = el('general-chat');
+    bubble(chat, 'user', text);
     el('question').value = ''; sizeComposer(el('question'));
+    const thinking = thinkingBubble(chat, t().searchingSources);
+    try {
+      const data = await api('ask', {text, history: generalTurns.slice(-24)});
+      thinking.remove();
+      generalTurns = [...generalTurns.slice(-22), {role: 'user', text}, {role: 'assistant', text: data.answer.slice(0, 2500)}];
+      bubble(chat, 'assistant', data.answer, data);
+    } catch (error) {
+      thinking.remove();
+      throw error;
+    }
     el('question').focus();
-  }, t().searchingSources);
+  });
 };
 function handleSheetResult(userText, result) {
   const dict = t();
@@ -2881,24 +2909,40 @@ el('sheet-form').onsubmit = event => {
     const text = el('request').value.trim();
     if (!text) throw new Error(t().enterRequest);
     clearProposal();
-    const result = await api('propose', {character_id: character.id, text, history: turns.slice(-24), lang});
-    if (routeCharId() !== character.id) return;
-    bubble(el('sheet-chat'), 'user', text);
+    const chat = el('sheet-chat');
+    bubble(chat, 'user', text);
     el('request').value = ''; sizeComposer(el('request'));
-    handleSheetResult(text, result);
+    const thinking = thinkingBubble(chat, t().consultingSheet);
+    try {
+      const result = await api('propose', {character_id: character.id, text, history: turns.slice(-24), lang});
+      thinking.remove();
+      if (routeCharId() !== character.id) return;
+      handleSheetResult(text, result);
+    } catch (error) {
+      thinking.remove();
+      throw error;
+    }
     el('request').focus();
-  }, t().consultingSheet);
+  });
 };
 el('long-rest').onclick = () => run(async () => {
   const character = active();
   if (!character) return;
   clearProposal();
-  const result = await api('propose', {character_id: character.id, action: 'long_rest', lang});
-  if (routeCharId() !== character.id) return;
+  const chat = el('sheet-chat');
   const label = t().longRest;
-  bubble(el('sheet-chat'), 'user', label);
-  handleSheetResult(label, result);
-}, t().preparingLongRest);
+  bubble(chat, 'user', label);
+  const thinking = thinkingBubble(chat, t().preparingLongRest);
+  try {
+    const result = await api('propose', {character_id: character.id, action: 'long_rest', lang});
+    thinking.remove();
+    if (routeCharId() !== character.id) return;
+    handleSheetResult(label, result);
+  } catch (error) {
+    thinking.remove();
+    throw error;
+  }
+});
 el('save').onclick = () => run(async () => {
   const proposal = pending;
   if (!proposal || proposal.after.id !== routeCharId()) return;
