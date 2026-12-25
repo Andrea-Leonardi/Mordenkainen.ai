@@ -110,23 +110,36 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 .compose-actions { display:flex; flex:none; gap:.28rem; align-items:center }
 .composer .send-button { font-size:1.35rem; line-height:1 }
 .sheet-chat-title { display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap; margin-bottom:.7rem }
+.lang-row { display:flex; align-items:center; justify-content:space-between; gap:.6rem; margin-bottom:1.1rem }
+.sidebar .brand { margin:0 }
+#login .brand { margin:0; font-size:1.75rem }
+.lang-switch { display:inline-flex; border:1px solid var(--line); border-radius:.5rem; overflow:hidden; background:#13141b; flex:none }
+.lang-switch button { margin:0; padding:.26rem .52rem; border:0; border-radius:0; background:transparent; color:var(--muted); font-size:.78rem; font-weight:700; letter-spacing:.04em }
+.lang-switch button[aria-pressed=true] { background:var(--gold); color:var(--gold-dark) }
+@media (max-width: 640px) { .lang-row { margin-bottom:.5rem } }
 </style>
 </head>
 <body>
 <form id="login">
+<div class="lang-row">
 <h1><span class="brand"><img src="/brand.png" alt="" width="38" height="38"><span>Mordenkainen<em>.ai</em></span></span></h1>
-<label for="pin">Campaign access code</label><input id="pin" inputmode="numeric" type="password" required>
-<button>Sign in</button><p id="login-error" role="status"></p>
+<div class="lang-switch" role="group" aria-label="Language"><button type="button" data-lang="it">IT</button><button type="button" data-lang="en">EN</button></div>
+</div>
+<label for="pin" data-i18n="pinLabel">Campaign access code</label><input id="pin" inputmode="numeric" type="password" required>
+<button data-i18n="signIn">Sign in</button><p id="login-error" role="status"></p>
 </form>
 <div id="workspace" class="shell" hidden>
 <nav class="sidebar" aria-label="Campaign menu">
+<div class="lang-row">
 <span class="brand"><img src="/brand.png" alt="" width="38" height="38"><span>Mordenkainen<em>.ai</em></span></span>
-<a id="general-link" href="#questions">Campaign questions</a>
-<h3>Characters</h3><div id="nav-characters"></div>
-<button class="secondary" id="add-toggle" type="button">Add character</button>
+<div class="lang-switch" role="group" aria-label="Language"><button type="button" data-lang="it">IT</button><button type="button" data-lang="en">EN</button></div>
+</div>
+<a id="general-link" href="#questions" data-i18n="generalTitle">Campaign questions</a>
+<h3 data-i18n="charactersHeading">Characters</h3><div id="nav-characters"></div>
+<button class="secondary" id="add-toggle" type="button" data-i18n="addCharacter">Add character</button>
 <form id="new-character" hidden>
-<label for="new-name">Character name</label><input id="new-name" maxlength="100" required>
-<button type="submit">Create sheet</button>
+<label for="new-name" data-i18n="characterName">Character name</label><input id="new-name" maxlength="100" required>
+<button type="submit" data-i18n="createSheet">Create sheet</button>
 </form>
 </nav>
 <main>
@@ -134,25 +147,25 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 <div id="general">
 <header class="header">
 <div class="header-line">
-<h1>Campaign questions</h1>
-<button id="new-conversation" class="secondary" type="button" hidden>New chat</button>
+<h1 data-i18n="generalTitle">Campaign questions</h1>
+<button id="new-conversation" class="secondary" type="button" hidden data-i18n="newChat">New chat</button>
 </div>
 <p id="index-status" hidden></p>
 </header>
 <section class="panel conversation" aria-label="Conversation">
 <div id="general-chat" class="transcript" aria-live="polite"></div>
 <form id="general-form" class="composer">
-<label class="sr-only" for="question">Campaign message</label>
+<label class="sr-only" for="question" data-i18n="campaignMessage">Campaign message</label>
 <div class="compose-bar">
-<textarea id="question" maxlength="1000" rows="1" enterkeyhint="send" placeholder="Ask your campaign…"></textarea>
+<textarea id="question" maxlength="1000" rows="1" enterkeyhint="send" data-i18n-placeholder="askPlaceholder" placeholder="Ask your campaign…"></textarea>
 <div class="compose-actions">
-<button type="submit" class="send-button" aria-label="Send message" title="Send message"><span aria-hidden="true">↑</span></button>
+<button type="submit" class="send-button" data-i18n-title="sendMessage" aria-label="Send message" title="Send message"><span aria-hidden="true">↑</span></button>
 </div>
 </div>
 </form>
 </section>
 <section id="party" hidden>
-<h2 class="roster-heading">Campaign characters</h2>
+<h2 class="roster-heading" data-i18n="partyHeading">Campaign characters</h2>
 <div id="roster" class="roster"></div>
 </section>
 </div>
@@ -163,30 +176,30 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 <div>
 <section id="sheet-panel" class="panel sheet-panel" aria-label="Character sheet">
 <div class="sheet-toolbar" id="sheet-pages" aria-label="Sheet pages"></div>
-<p class="meta" id="sheet-loading" role="status">Loading the sheet…</p>
+<p class="meta" id="sheet-loading" role="status" data-i18n="loadingSheet">Loading the sheet…</p>
 <img class="sheet-image" id="live-sheet" alt="D&amp;D character sheet" width="594" height="783" hidden>
 </section>
 <details class="panel field-editor" id="field-editor">
-<summary>Edit fields</summary>
+<summary data-i18n="editFields">Edit fields</summary>
 <div id="groups" class="groups"></div>
 </details>
 </div>
 <section class="panel chat">
-<div class="sheet-chat-title"><h2>Sheet chat</h2><div class="buttons" style="margin:0"><button type="button" class="secondary" id="long-rest">Long rest</button><button type="button" class="secondary" id="reset-chat">New chat</button></div></div>
+<div class="sheet-chat-title"><h2 data-i18n="sheetChat">Sheet chat</h2><div class="buttons" style="margin:0"><button type="button" class="secondary" id="long-rest" data-i18n="longRest">Long rest</button><button type="button" class="secondary" id="reset-chat" data-i18n="newChat">New chat</button></div></div>
 <div id="sheet-chat" class="transcript" aria-live="polite"></div>
 <form id="sheet-form" class="composer">
-<label class="sr-only" for="request">Character sheet message</label>
+<label class="sr-only" for="request" data-i18n="sheetMessage">Character sheet message</label>
 <div class="compose-bar">
-<textarea id="request" maxlength="1000" rows="1" enterkeyhint="send" placeholder="Ask about or update the sheet…"></textarea>
+<textarea id="request" maxlength="1000" rows="1" enterkeyhint="send" data-i18n-placeholder="sheetPlaceholder" placeholder="Ask about or update the sheet…"></textarea>
 <div class="compose-actions">
-<button type="submit" class="send-button" aria-label="Send message" title="Send message"><span aria-hidden="true">↑</span></button>
+<button type="submit" class="send-button" data-i18n-title="sendMessage" aria-label="Send message" title="Send message"><span aria-hidden="true">↑</span></button>
 </div>
 </div>
 </form>
 <div id="preview" class="preview" hidden></div>
 <div id="confirmation" class="buttons" hidden>
-<button type="button" id="save">Confirm changes</button>
-<button type="button" class="secondary" id="cancel">Cancel</button>
+<button type="button" id="save" data-i18n="confirmChanges">Confirm changes</button>
+<button type="button" class="secondary" id="cancel" data-i18n="cancel">Cancel</button>
 </div>
 </section>
 </div>
@@ -195,7 +208,104 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 </div>
 <script>
 const el = id => document.getElementById(id);
-const labels = {"you": "You", "assistant": "Assistant", "sources": "Sources consulted", "pdfPage": "PDF page", "rules": "House rules"};
+const I18N = {
+  en: {
+    pinLabel: 'Campaign access code', signIn: 'Sign in',
+    generalTitle: 'Campaign questions', charactersHeading: 'Characters',
+    addCharacter: 'Add character', characterName: 'Character name', createSheet: 'Create sheet',
+    newChat: 'New chat', campaignMessage: 'Campaign message', askPlaceholder: 'Ask your campaign…',
+    sendMessage: 'Send message', partyHeading: 'Campaign characters',
+    loadingSheet: 'Loading the sheet…', editFields: 'Edit fields',
+    sheetChat: 'Sheet chat', longRest: 'Long rest', sheetMessage: 'Character sheet message',
+    sheetPlaceholder: 'Ask about or update the sheet…', confirmChanges: 'Confirm changes', cancel: 'Cancel',
+    you: 'You', assistant: 'Assistant', sources: 'Sources consulted', pdfPage: 'PDF page', rules: 'House rules',
+    level: 'Level', ac: 'AC', hp: 'HP', pageNames: ['Character', 'Background', 'Spells'],
+    editGroup: g => 'Edit ' + g.toLowerCase(), reviewChanges: 'Review changes', close: 'Close',
+    checkingChanges: 'Checking changes…', searchingSources: 'Searching campaign sources…',
+    consultingSheet: 'Consulting the character sheet…', preparingLongRest: 'Preparing long rest…',
+    noManuals: 'Manuals are not available yet. You can ask about characters and house rules.',
+    alreadySet: 'The sheet already has the requested values.',
+    confirmHint: 'Review the summary below and confirm.',
+    proposalReady: 'Proposal ready.',
+    savedPrefix: 'Saved changes:\n',
+    enterQuestion: 'Enter a question.', enterRequest: 'Enter a request.',
+    httpError: s => 'HTTP error ' + s,
+  },
+  it: {
+    pinLabel: 'PIN della campagna', signIn: 'Entra',
+    generalTitle: 'Domande alla campagna', charactersHeading: 'Personaggi',
+    addCharacter: 'Aggiungi personaggio', characterName: 'Nome del personaggio', createSheet: 'Crea scheda',
+    newChat: 'Nuova chat', campaignMessage: 'Messaggio alla campagna', askPlaceholder: 'Chiedi alla campagna…',
+    sendMessage: 'Invia messaggio', partyHeading: 'Personaggi della campagna',
+    loadingSheet: 'Carico la scheda…', editFields: 'Modifica campi',
+    sheetChat: 'Chat della scheda', longRest: 'Riposo lungo', sheetMessage: 'Messaggio alla scheda',
+    sheetPlaceholder: 'Chiedi o aggiorna la scheda…', confirmChanges: 'Conferma modifica', cancel: 'Annulla',
+    you: 'Tu', assistant: 'Assistente', sources: 'Fonti consultate', pdfPage: 'pagina PDF', rules: 'Regole del tavolo',
+    level: 'Livello', ac: 'CA', hp: 'PF', pageNames: ['Scheda', 'Background', 'Incantesimi'],
+    editGroup: g => 'Modifica ' + g.toLowerCase(), reviewChanges: 'Verifica modifiche', close: 'Chiudi',
+    checkingChanges: 'Controllo le modifiche…', searchingSources: 'Cerco nelle fonti della campagna…',
+    consultingSheet: 'Consulto la scheda…', preparingLongRest: 'Preparo il riposo lungo…',
+    noManuals: 'I manuali non sono ancora disponibili. Puoi consultare le schede e le regole del tavolo.',
+    alreadySet: 'I valori richiesti sono già quelli della scheda.',
+    confirmHint: 'Controlla il riepilogo qui sotto e conferma.',
+    proposalReady: 'Proposta pronta.',
+    savedPrefix: 'Modifiche salvate:\n',
+    enterQuestion: 'Scrivi una domanda.', enterRequest: 'Scrivi una richiesta.',
+    httpError: s => 'Errore HTTP ' + s,
+  },
+};
+const IT_GROUPS = {
+  'Identity': 'Identità', 'Combat': 'Combattimento',
+  'Ability scores and saving throws': 'Caratteristiche e tiri salvezza',
+  'Skills': 'Abilità', 'Equipment and proficiencies': 'Equipaggiamento e competenze',
+  'Spells': 'Incantesimi', 'Spell slots': 'Slot incantesimo',
+  'Features and backstory': 'Privilegi e storia',
+};
+const IT_FIELDS = {
+  name: 'Nome personaggio', player: 'Giocatore', class_name: 'Classe', subclass: 'Sottoclasse',
+  level: 'Livello', ancestry: 'Razza / specie', background: 'Background', alignment: 'Allineamento',
+  experience: 'Esperienza', inspiration: 'Ispirazione', age: 'Età', eyes: 'Occhi', skin: 'Carnagione',
+  hair: 'Capelli', height: 'Altezza', weight: 'Peso', appearance: 'Aspetto',
+  armor_class: 'Classe Armatura (CA)', initiative: 'Iniziativa', speed: 'Velocità',
+  hp: 'PF attuali', max_hp: 'PF massimi', temp_hp: 'PF temporanei',
+  hit_dice_total: 'Dadi Vita totali', hit_dice_current: 'Dadi Vita disponibili',
+  death_success: 'Successi contro morte', death_failure: 'Fallimenti contro morte',
+  attacks: 'Attacchi', combat_notes: 'Note di combattimento', conditions: 'Condizioni',
+  strength: 'Forza', dexterity: 'Destrezza', constitution: 'Costituzione',
+  intelligence: 'Intelligenza', wisdom: 'Saggezza', charisma: 'Carisma',
+  proficiency_bonus: 'Bonus di competenza', save_proficiencies: 'Competenze nei tiri salvezza',
+  saving_throw_notes: 'Note sui tiri salvezza', passive_perception: 'Percezione passiva',
+  acrobatics: 'Acrobazia', animal_handling: 'Addestrare Animali', arcana: 'Arcano',
+  athletics: 'Atletica', stealth: 'Furtività', investigation: 'Indagare',
+  deception: 'Inganno', intimidation: 'Intimidire', performance: 'Intrattenere',
+  insight: 'Intuizione', medicine: 'Medicina', nature: 'Natura',
+  perception: 'Percezione', persuasion: 'Persuasione', sleight_of_hand: 'Rapidità di Mano',
+  religion: 'Religione', survival: 'Sopravvivenza', history: 'Storia',
+  skill_proficiencies: 'Competenze nelle abilità',
+  equipment: 'Equipaggiamento', treasure: 'Tesoro',
+  copper: 'Monete di rame', silver: 'Monete d’argento', electrum: 'Monete di electrum',
+  gold: 'Monete d’oro', platinum: 'Monete di platino',
+  languages: 'Lingue', weapon_proficiencies: 'Competenze nelle armi',
+  armor_proficiencies: 'Competenze nelle armature', tools: 'Strumenti',
+  spellcasting_ability: 'Caratteristica da incantatore', spell_dc: 'CD degli incantesimi',
+  spell_attack: 'Bonus di attacco magico', cantrips: 'Trucchetti',
+  known_spells: 'Grimorio / incantesimi noti', prepared_spells: 'Incantesimi preparati',
+  rituals: 'Rituali', spell_notes: 'Note sugli incantesimi', concentration: 'Concentrazione attiva',
+  grimoire_summary: 'Grimorio rapido (appunti)',
+  features: 'Privilegi e tratti', feats: 'Talenti', portent: 'Registro di Portento',
+  familiar: 'Famiglio', personality: 'Tratti caratteriali', ideals: 'Ideali',
+  bonds: 'Legami', flaws: 'Difetti', backstory: 'Storia',
+  allies: 'Alleati e organizzazioni', symbol: 'Simbolo', notes: 'Note',
+};
+for (let lvl = 1; lvl <= 9; lvl++) {
+  IT_FIELDS[`slots_${lvl}_total`] = `Slot di ${lvl}° totali`;
+  IT_FIELDS[`slots_${lvl}_used`] = `Slot di ${lvl}° spesi`;
+}
+let lang = localStorage.getItem('mordenkainen-lang') || (navigator.language?.toLowerCase().startsWith('it') ? 'it' : 'en');
+if (!I18N[lang]) lang = 'en';
+const t = () => I18N[lang];
+const fieldLabel = key => (lang === 'it' && IT_FIELDS[key]) ? IT_FIELDS[key] : (state?.fields?.[key]?.label || key);
+const groupLabel = group => (lang === 'it' && IT_GROUPS[group]) ? IT_GROUPS[group] : group;
 let code = sessionStorage.getItem('dnd-code') || '';
 let state, pending, editing, turns = [], generalTurns = [], busy = false, renderedId;
 let sheetObject, requestedImage, imageReady;
@@ -203,6 +313,40 @@ let sheetPage = 1;
 const groupNames = new Map();
 const route = () => Number(location.hash.match(/^#character-(\d+)$/)?.[1]) || null;
 const active = () => state?.characters.find(character => character.id === route());
+
+function applyLanguage() {
+  const dict = t();
+  document.documentElement.lang = lang;
+  for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = dict[node.dataset.i18n];
+  for (const node of document.querySelectorAll('[data-i18n-placeholder]')) node.placeholder = dict[node.dataset.i18nPlaceholder];
+  for (const node of document.querySelectorAll('[data-i18n-title]')) {
+    const text = dict[node.dataset.i18nTitle];
+    node.title = text;
+    node.setAttribute('aria-label', text);
+  }
+  for (const btn of document.querySelectorAll('.lang-switch button')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.lang === lang));
+  }
+  if (state) {
+    el('index-status').textContent = dict.noManuals;
+    renderMenu();
+    const character = active();
+    if (character) {
+      showSheetHeader(character.fields);
+      if (state.template_available) displaySheet(character);
+      if (!editing) renderGroups(character);
+    }
+    if (pending) showProposal(pending);
+  }
+}
+for (const btn of document.querySelectorAll('.lang-switch button')) {
+  btn.onclick = () => {
+    if (btn.dataset.lang === lang) return;
+    lang = btn.dataset.lang;
+    localStorage.setItem('mordenkainen-lang', lang);
+    applyLanguage();
+  };
+}
 
 async function api(path, body) {
   const options = {headers: {'Authorization': 'Bearer ' + code}};
@@ -213,7 +357,7 @@ async function api(path, body) {
   }
   const response = await fetch('/api/' + path, options);
   if (!response.ok) {
-    let message = 'HTTP error ' + response.status;
+    let message = t().httpError(response.status);
     try { message = (await response.json()).error || message; } catch {}
     throw new Error(message);
   }
@@ -244,7 +388,7 @@ function characterLink(character, card = false) {
   const link = make('a');
   link.href = '#character-' + character.id;
   link.append(make(card ? 'b' : 'span', f.name));
-  if (card) link.append(make('small', [f.class_name && f.class_name + ' ' + f.level, 'AC ' + f.armor_class, 'HP ' + f.hp + '/' + f.max_hp].filter(Boolean).join(' · ')));
+  if (card) link.append(make('small', [f.class_name && f.class_name + ' ' + f.level, t().ac + ' ' + f.armor_class, t().hp + ' ' + f.hp + '/' + f.max_hp].filter(Boolean).join(' · ')));
   if (!card && route() === character.id) link.setAttribute('aria-current', 'page');
   return link;
 }
@@ -257,12 +401,12 @@ function renderMenu() {
 }
 function showSheetHeader(f) {
   el('character-name').textContent = f.name;
-  el('character-class').textContent = [f.class_name, 'Level ' + f.level, f.subclass, f.ancestry].filter(Boolean).join(' · ');
+  el('character-class').textContent = [f.class_name, t().level + ' ' + f.level, f.subclass, f.ancestry].filter(Boolean).join(' · ');
 }
-const pageNames = ['Character', 'Background', 'Spells'];
 function displaySheet(character) {
+  const names = t().pageNames;
   const count = 3;
-  el('sheet-pages').replaceChildren(...pageNames.slice(0, count).map((name, index) => {
+  el('sheet-pages').replaceChildren(...names.slice(0, count).map((name, index) => {
     const button = make('button', name);
     button.type = 'button';
     button.setAttribute('aria-pressed', String(sheetPage === index + 1));
@@ -278,13 +422,13 @@ function displaySheet(character) {
   if (key === requestedImage || key === imageReady) return;
   requestedImage = key;
   el('sheet-loading').hidden = false;
-  el('sheet-loading').textContent = 'Loading the sheet…';
+  el('sheet-loading').textContent = t().loadingSheet;
   api('sheet-page/' + character.id + '/' + sheetPage).then(picture => {
     if (requestedImage !== key || route() !== character.id) return;
     if (sheetObject) URL.revokeObjectURL(sheetObject);
     sheetObject = URL.createObjectURL(picture);
     el('live-sheet').src = sheetObject;
-    el('live-sheet').alt = pageNames[sheetPage - 1] + ' for ' + character.fields.name;
+    el('live-sheet').alt = t().pageNames[sheetPage - 1] + ' · ' + character.fields.name;
     el('live-sheet').hidden = false;
     el('sheet-loading').hidden = true;
     imageReady = key;
@@ -307,16 +451,17 @@ function renderGroups(character) {
   const open = new Set([...el('groups').querySelectorAll('details[open]')].map(node => node.dataset.group));
   const sections = [];
   for (const [group, entries] of groupEntries()) {
+    const displayGroup = groupLabel(group);
     const details = make('details');
     details.dataset.group = group;
     details.open = open.has(group) || (!open.size && group === 'Combat');
-    details.append(make('summary', group));
+    details.append(make('summary', displayGroup));
     const list = make('dl');
-    for (const [key, meta] of entries) {
+    for (const [key] of entries) {
       const value = character.fields[key];
-      list.append(make('dt', meta.label), make('dd', value === '' ? '—' : value));
+      list.append(make('dt', fieldLabel(key)), make('dd', value === '' ? '—' : value));
     }
-    const edit = make('button', 'Edit ' + group.toLowerCase(), 'secondary');
+    const edit = make('button', t().editGroup(displayGroup), 'secondary');
     edit.type = 'button';
     edit.onclick = () => openEditor(character, group, entries, details);
     details.append(list, edit);
@@ -335,19 +480,19 @@ function openEditor(character, group, entries, detail) {
     else if (key !== 'name') input.rows = 2;
     input.value = character.fields[key];
     input.id = 'edit-' + key;
-    const label = make('label', meta.label);
+    const label = make('label', fieldLabel(key));
     label.htmlFor = input.id;
     form.append(label, input);
     controls[key] = input;
   }
-  const save = make('button', 'Review changes');
-  const cancel = make('button', 'Close', 'secondary');
+  const save = make('button', t().reviewChanges);
+  const cancel = make('button', t().close, 'secondary');
   cancel.type = 'button';
   cancel.onclick = () => { editing = undefined; renderGroups(active()); };
   const actions = make('div', undefined, 'group-actions');
   actions.append(save, cancel);
   form.append(actions);
-  detail.replaceChildren(make('summary', group), form);
+  detail.replaceChildren(make('summary', groupLabel(group)), form);
   form.onsubmit = event => {
     event.preventDefault();
     run(async () => {
@@ -357,11 +502,11 @@ function openEditor(character, group, entries, detail) {
         if (value !== character.fields[key]) fields[key] = value;
       }
       if (!Object.keys(fields).length) return;
-      const proposal = await api('edit', {character_id: editing.id, version: editing.version, fields});
+      const proposal = await api('edit', {character_id: editing.id, version: editing.version, fields, lang});
       if (route() !== character.id) return;
       showProposal(proposal);
       el('preview').scrollIntoView({block: 'nearest'});
-    }, 'Checking changes…');
+    }, t().checkingChanges);
   };
 }
 function renderRoute(force = false) {
@@ -393,7 +538,7 @@ async function refresh(force = false) {
   const changed = !state || JSON.stringify(state.characters) !== JSON.stringify(next.characters) || state.passages !== next.passages;
   state = next;
   el('index-status').hidden = Boolean(next.passages);
-  el('index-status').textContent = "Manuals are not available yet. You can ask about characters and house rules.";
+  el('index-status').textContent = t().noManuals;
   if (changed || force) renderRoute(force);
   sessionStorage.setItem('dnd-code', code);
   el('login').hidden = true;
@@ -469,23 +614,24 @@ function renderMarkdown(content, citations) {
   return body;
 }
 function bubble(container, role, text, response) {
+  const dict = t();
   const node = make('div', undefined, 'bubble ' + role);
-  const title = make('span', role === 'user' ? labels.you : labels.assistant, 'speaker');
+  const title = make('span', role === 'user' ? dict.you : dict.assistant, 'speaker');
   node.append(title);
   if (role === 'user') node.append(make('div', text));
   else {
     const citations = new Map();
     const details = make('details', undefined, 'evidence');
-    details.append(make('summary', labels.sources));
+    details.append(make('summary', dict.sources));
     const sequence = ++messageNumber;
     for (const source of response?.sources || []) {
-      const entry = make('pre', '[' + source.id + '] ' + source.source + ' · ' + labels.pdfPage + ' ' + source.page + (source.end_page > source.page ? '–' + source.end_page : '') + '\n' + source.body);
+      const entry = make('pre', '[' + source.id + '] ' + source.source + ' · ' + dict.pdfPage + ' ' + source.page + (source.end_page > source.page ? '–' + source.end_page : '') + '\n' + source.body);
       entry.id = 'source-' + sequence + '-' + source.id;
       entry.tabIndex = -1;
       citations.set(Number(source.id), {node: entry, details});
       details.append(entry);
     }
-    if (response?.rules) details.append(make('pre', labels.rules + '\n' + response.rules));
+    if (response?.rules) details.append(make('pre', dict.rules + '\n' + response.rules));
     node.append(renderMarkdown(text, citations));
     if (details.children.length > 1) node.append(details);
   }
@@ -523,10 +669,10 @@ function formatChange(label, change) {
 }
 function showProposal(result) {
   const lines = Object.entries(result.changes).map(([key, value]) =>
-    formatChange(state.fields[key].label, value)
+    formatChange(fieldLabel(key), value)
   );
   if (!lines.length && result.notice) lines.push(result.notice);
-  if (!lines.length) lines.push('The sheet already has the requested values.');
+  if (!lines.length) lines.push(t().alreadySet);
   el('preview').textContent = lines.join('\n');
   el('preview').hidden = false;
   pending = result;
@@ -560,7 +706,7 @@ el('general-form').onsubmit = event => {
   event.preventDefault();
   run(async () => {
     const text = el('question').value.trim();
-    if (!text) throw new Error("Enter a question.");
+    if (!text) throw new Error(t().enterQuestion);
     const data = await api('ask', {text, history: generalTurns.slice(-6)});
     generalTurns = [...generalTurns.slice(-4), {role: 'user', text}, {role: 'assistant', text: data.answer.slice(0, 1800)}];
     el('new-conversation').hidden = false;
@@ -568,18 +714,19 @@ el('general-form').onsubmit = event => {
     bubble(el('general-chat'), 'assistant', data.answer, data);
     el('question').value = ''; sizeComposer(el('question'));
     el('question').focus();
-  }, "Searching campaign sources…");
+  }, t().searchingSources);
 };
 function handleSheetResult(userText, result) {
+  const dict = t();
   if (result.kind === 'update') {
     const reply = result.message || result.notice || '';
     if (Object.keys(result.changes).length) {
-      const shown = reply ? reply + '\n\nReview the summary below and confirm.' : 'Review the summary below and confirm.';
+      const shown = reply ? reply + '\n\n' + dict.confirmHint : dict.confirmHint;
       bubble(el('sheet-chat'), 'assistant', shown);
-      turns = [...turns.slice(-6), {role: 'user', text: userText}, {role: 'assistant', text: (reply || 'Proposal ready.').slice(0, 1200)}];
+      turns = [...turns.slice(-6), {role: 'user', text: userText}, {role: 'assistant', text: (reply || dict.proposalReady).slice(0, 1200)}];
       showProposal(result);
     } else {
-      const text = reply || 'The sheet already has the requested values.';
+      const text = reply || dict.alreadySet;
       bubble(el('sheet-chat'), 'assistant', text);
       turns = [...turns.slice(-6), {role: 'user', text: userText}, {role: 'assistant', text: text.slice(0, 1200)}];
     }
@@ -593,25 +740,26 @@ el('sheet-form').onsubmit = event => {
   run(async () => {
     const character = active();
     const text = el('request').value.trim();
-    if (!text) throw new Error('Enter a request.');
+    if (!text) throw new Error(t().enterRequest);
     clearProposal();
-    const result = await api('propose', {character_id: character.id, text, history: turns.slice(-8)});
+    const result = await api('propose', {character_id: character.id, text, history: turns.slice(-8), lang});
     if (route() !== character.id) return;
     bubble(el('sheet-chat'), 'user', text);
     el('request').value = ''; sizeComposer(el('request'));
     handleSheetResult(text, result);
     el('request').focus();
-  }, 'Consulting the character sheet…');
+  }, t().consultingSheet);
 };
 el('long-rest').onclick = () => run(async () => {
   const character = active();
   if (!character) return;
   clearProposal();
-  const result = await api('propose', {character_id: character.id, action: 'long_rest'});
+  const result = await api('propose', {character_id: character.id, action: 'long_rest', lang});
   if (route() !== character.id) return;
-  bubble(el('sheet-chat'), 'user', 'Long rest');
-  handleSheetResult('Long rest', result);
-}, 'Preparing long rest…');
+  const label = t().longRest;
+  bubble(el('sheet-chat'), 'user', label);
+  handleSheetResult(label, result);
+}, t().preparingLongRest);
 el('save').onclick = () => run(async () => {
   const proposal = pending;
   if (!proposal || proposal.after.id !== route()) return;
@@ -619,9 +767,9 @@ el('save').onclick = () => run(async () => {
   editing = undefined;
   clearProposal();
   const summary = Object.entries(proposal.changes).map(([field, change]) =>
-    formatChange(state.fields[field].label, change)
+    formatChange(fieldLabel(field), change)
   );
-  const savedText = 'Saved changes:\n' + summary.join('\n');
+  const savedText = t().savedPrefix + summary.join('\n');
   bubble(el('sheet-chat'), 'assistant', savedText);
   turns = [...turns.slice(-7), {role: 'assistant', text: savedText.slice(0, 1200)}];
   await refresh();
@@ -646,6 +794,7 @@ function sizeComposer(input) {
   input.style.height = 'auto';
   input.style.height = Math.min(input.scrollHeight, 144) + 'px';
 }
+applyLanguage();
 if (code) run(() => refresh(true));
 </script>
 </body>

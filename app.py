@@ -1065,6 +1065,18 @@ def interpret_sheet(character, history, text):
     return {"kind": "clarify", "message": "Which field should I edit first? The full text is long."}
 
 
+def detect_lang(data):
+    explicit = str(data.get("lang") or "").strip().lower()
+    if explicit.startswith("it"):
+        return "it"
+    if explicit.startswith("en"):
+        return "en"
+    text = str(data.get("text") or "").casefold()
+    if re.search(r"\b(?:ho|sono|mio|mia|miei|danni|dado|dadi|slot|livello|riposo|scheda|quanto|quanti|monete|oro|pf|incantesim\w*)\b", text):
+        return "it"
+    return "en"
+
+
 def proposal(data):
     history = data.get("history", [])
     if not isinstance(history, list) or len(history) > 8:
@@ -1075,12 +1087,14 @@ def proposal(data):
             or not isinstance(turn.get("text"), str) or len(turn["text"]) > 1600
         ):
             raise ValueError("Invalid conversation turn.")
+    lang = detect_lang(data)
     character = selected_character(data.get("character_id"))
     if data.get("action") == "long_rest":
-        computed, event_notice = gameplay_changes(character["fields"], [{"type": "long_rest"}])
-        result = build_proposal(character, computed)
+        computed, event_notice = gameplay_changes(character["fields"], [{"type": "long_rest"}], lang=lang)
+        result = build_proposal(character, computed, lang=lang)
         result["notice"] = " ".join(filter(None, (result["notice"], event_notice)))
-        result["message"] = result["notice"] or "The character is already fully rested."
+        default_rested = "Il personaggio è già completamente riposato." if lang == "it" else "The character is already fully rested."
+        result["message"] = result["notice"] or default_rested
         return result
     intent = interpret_sheet(character, history, data["text"])
     raw_message = intent.get("message", "")
@@ -1091,10 +1105,13 @@ def proposal(data):
         return {"kind": intent["kind"], "message": message}
     try:
         values = {change["field"]: change["value"] for change in intent["changes"]}
-        computed, event_notice = gameplay_changes(character["fields"], intent.get("events", []))
+        computed, event_notice = gameplay_changes(character["fields"], intent.get("events", []), lang=lang)
         if values.keys() & computed.keys():
-            raise ValueError('Two changes target the same resource. Which one should apply?')
-        result = build_proposal(character, {**values, **computed})
+            raise ValueError(
+                "Hai indicato due modifiche per la stessa risorsa. Quale vuoi applicare?"
+                if lang == "it" else "Two changes target the same resource. Which one should apply?"
+            )
+        result = build_proposal(character, {**values, **computed}, lang=lang)
         if event_notice:
             result["notice"] = " ".join(filter(None, (result["notice"], event_notice)))
         parts = []
@@ -1107,7 +1124,10 @@ def proposal(data):
         if result["notice"] and result["notice"] not in " ".join(parts):
             parts.append(result["notice"])
         if not parts and not result["changes"]:
-            parts.append("The sheet already has the requested values.")
+            parts.append(
+                "I valori richiesti sono già aggiornati sulla scheda."
+                if lang == "it" else "The sheet already has the requested values."
+            )
         result["message"] = " ".join(parts).strip()
         if not result["changes"] and not result["notice"]:
             result["notice"] = result["message"]
@@ -1117,16 +1137,30 @@ def proposal(data):
 
 
 GAMEPLAY_TEXT = {
-    'event_bad': 'Specify the resources spent or the gameplay event to record.',
-    'count_bad': 'How many did you spend?',
-    'level_bad': 'What level were the expended slots?',
-    'slots_bad': 'Only {available} level-{level} slots are available. How many did you use?',
-    'die_bad': 'Which type of hit die did you spend, and how many were available?',
-    'dice_bad': 'Only {amount} d{sides} hit dice are available.',
-    'roll_bad': 'What was the roll on the die before the Constitution modifier?',
-    'hp_bad': 'How many HP did you recover?',
-    'amount_bad': 'Provide a positive integer for damage or healing.',
-    'multi_note': 'For multiple hit dice, give the final HP recovered or record each die and its roll separately.',
+    "en": {
+        "event_bad": "Specify the resources spent or the gameplay event to record.",
+        "count_bad": "How many did you spend?",
+        "level_bad": "What level were the expended slots?",
+        "slots_bad": "Only {available} level-{level} slots are available. How many did you use?",
+        "die_bad": "Which type of hit die did you spend, and how many were available?",
+        "dice_bad": "Only {amount} d{sides} hit dice are available.",
+        "roll_bad": "What was the roll on the die before the Constitution modifier?",
+        "hp_bad": "How many HP did you recover?",
+        "amount_bad": "Provide a positive integer for damage or healing.",
+        "multi_note": "For multiple hit dice, give the final HP recovered or record each die and its roll separately.",
+    },
+    "it": {
+        "event_bad": "Indica quali risorse hai speso o quale evento vuoi registrare.",
+        "count_bad": "Quante risorse hai speso?",
+        "level_bad": "Di che livello erano gli slot spesi?",
+        "slots_bad": "Hai solo {available} slot di livello {level} disponibili. Quanti ne hai usati?",
+        "die_bad": "Quale tipo di Dado Vita hai speso e quanti ne avevi disponibili?",
+        "dice_bad": "Sono disponibili solo {amount} Dadi Vita d{sides}.",
+        "roll_bad": "Quanto hai tirato sul dado (prima del modificatore di Costituzione)?",
+        "hp_bad": "Quanti PF hai recuperato?",
+        "amount_bad": "Indica un valore numerico positivo per danni o cure.",
+        "multi_note": "Per più Dadi Vita, indica i PF recuperati in totale oppure registra un dado alla volta con il suo tiro.",
+    },
 }
 
 
@@ -1148,87 +1182,93 @@ def format_hit_dice_pool(pool):
     return " + ".join(f"{amount}d{sides}" for amount, sides in pool)
 
 
-def gameplay_changes(fields, events):
+def gameplay_changes(fields, events, lang="en"):
+    t = GAMEPLAY_TEXT["it" if lang == "it" else "en"]
+    is_it = lang == "it"
     if not isinstance(events, list) or len(events) > 6:
-        raise ValueError(GAMEPLAY_TEXT["event_bad"])
+        raise ValueError(t["event_bad"])
     updated = fields.copy()
     notices = []
     touched = set()
     for event in events:
         if not isinstance(event, dict):
-            raise ValueError(GAMEPLAY_TEXT["event_bad"])
+            raise ValueError(t["event_bad"])
         etype = event.get("type")
         if etype == "spell_slots":
             count = event.get("count")
             if type(count) is not int or count < 1:
-                raise ValueError(GAMEPLAY_TEXT["count_bad"])
+                raise ValueError(t["count_bad"])
             level = event.get("level")
             if type(level) is not int or not 1 <= level <= 9:
-                raise ValueError(GAMEPLAY_TEXT["level_bad"])
+                raise ValueError(t["level_bad"])
             used, total = f"slots_{level}_used", f"slots_{level}_total"
             available = updated[total] - updated[used]
             if count > available:
-                raise ValueError(GAMEPLAY_TEXT["slots_bad"].format(available=available, level=level))
+                raise ValueError(t["slots_bad"].format(available=available, level=level))
             updated[used] += count
             touched.add(used)
             remaining = updated[total] - updated[used]
-            noun = "slot" if count == 1 else "slots"
-            notices.append(f"Expended {count} level-{level} spell {noun} ({remaining} of {updated[total]} remaining).")
+            if is_it:
+                verb = "Speso" if count == 1 else "Spesi"
+                notices.append(f"{verb} {count} slot incantesimo di {level}° livello (te ne restano {remaining} su {updated[total]}).")
+            else:
+                noun = "slot" if count == 1 else "slots"
+                notices.append(f"Expended {count} level-{level} spell {noun} ({remaining} of {updated[total]} remaining).")
         elif etype == "hit_die":
             count = event.get("count", 1)
             if type(count) is not int or count < 1:
-                raise ValueError(GAMEPLAY_TEXT["count_bad"])
+                raise ValueError(t["count_bad"])
             pool = parse_hit_dice_pool(updated["hit_dice_current"])
             if not pool:
-                raise ValueError(GAMEPLAY_TEXT["die_bad"])
+                raise ValueError(t["die_bad"])
             chosen = event.get("die")
             eligible = [i for i, (_, sides) in enumerate(pool)
                         if (chosen is None and len(pool) == 1) or (type(chosen) is int and sides == chosen)]
             if len(eligible) != 1:
-                raise ValueError(GAMEPLAY_TEXT["die_bad"])
+                raise ValueError(t["die_bad"])
             index = eligible[0]
             amount, sides = pool[index]
             if count > amount:
-                raise ValueError(GAMEPLAY_TEXT["dice_bad"].format(amount=amount, sides=sides))
+                raise ValueError(t["dice_bad"].format(amount=amount, sides=sides))
             healing = event.get("healing")
             roll = None
             con_mod = (updated["constitution"] - 10) // 2
             mod_str = f"+{con_mod}" if con_mod >= 0 else str(con_mod)
             if healing is None:
                 if count != 1:
-                    raise ValueError(GAMEPLAY_TEXT["multi_note"])
+                    raise ValueError(t["multi_note"])
                 roll = event.get("roll")
                 if type(roll) is not int or not 1 <= roll <= sides:
-                    raise ValueError(GAMEPLAY_TEXT["roll_bad"])
+                    raise ValueError(t["roll_bad"])
                 healing = max(0, roll + con_mod)
             elif type(healing) is not int or not 0 <= healing <= 999:
-                raise ValueError(GAMEPLAY_TEXT["hp_bad"])
+                raise ValueError(t["hp_bad"])
             pool[index][0] = amount - count
             updated["hit_dice_current"] = format_hit_dice_pool(pool)
             before_hp = updated["hp"]
             healed = min(healing, updated["max_hp"] - before_hp)
             updated["hp"] = before_hp + healed
             touched.update(("hit_dice_current", "hp"))
-            calc = f"roll {roll} {mod_str} (Constitution modifier) = {healing} HP" if roll is not None else f"{healing} HP reported"
-            if healed == 0:
-                notices.append(
-                    f"Spent {count} d{sides} hit die ({calc}), but HP was already at maximum "
-                    f"({updated['max_hp']}/{updated['max_hp']}). Remaining hit dice: {updated['hit_dice_current']}."
-                )
-            elif healed < healing:
-                notices.append(
-                    f"Spent {count} d{sides} hit die: {calc}, capped at maximum HP {updated['max_hp']} "
-                    f"(recovered {healed} HP: {before_hp} → {updated['hp']}). Remaining hit dice: {updated['hit_dice_current']}."
-                )
+            if is_it:
+                calc = f"tiro {roll} {mod_str} (modificatore di Costituzione) = {healing} PF" if roll is not None else f"{healing} PF indicati"
+                if healed == 0:
+                    notices.append(f"Hai speso {count} Dado Vita d{sides} ({calc}), ma i PF erano già al massimo ({updated['max_hp']}/{updated['max_hp']}). Dadi Vita rimasti: {updated['hit_dice_current']}.")
+                elif healed < healing:
+                    notices.append(f"Hai speso {count} Dado Vita d{sides}: {calc}, ma ti fermi al massimo di {updated['max_hp']} PF (recuperati {healed} PF: {before_hp} → {updated['hp']}). Dadi Vita rimasti: {updated['hit_dice_current']}.")
+                else:
+                    notices.append(f"Hai speso {count} Dado Vita d{sides}: {calc}, quindi recuperi {healed} PF ({before_hp} → {updated['hp']}/{updated['max_hp']}). Dadi Vita rimasti: {updated['hit_dice_current']}.")
             else:
-                notices.append(
-                    f"Spent {count} d{sides} hit die: {calc}, recovering {healed} HP "
-                    f"({before_hp} → {updated['hp']}/{updated['max_hp']}). Remaining hit dice: {updated['hit_dice_current']}."
-                )
+                calc = f"roll {roll} {mod_str} (Constitution modifier) = {healing} HP" if roll is not None else f"{healing} HP reported"
+                if healed == 0:
+                    notices.append(f"Spent {count} d{sides} hit die ({calc}), but HP was already at maximum ({updated['max_hp']}/{updated['max_hp']}). Remaining hit dice: {updated['hit_dice_current']}.")
+                elif healed < healing:
+                    notices.append(f"Spent {count} d{sides} hit die: {calc}, capped at maximum HP {updated['max_hp']} (recovered {healed} HP: {before_hp} → {updated['hp']}). Remaining hit dice: {updated['hit_dice_current']}.")
+                else:
+                    notices.append(f"Spent {count} d{sides} hit die: {calc}, recovering {healed} HP ({before_hp} → {updated['hp']}/{updated['max_hp']}). Remaining hit dice: {updated['hit_dice_current']}.")
         elif etype == "damage":
             amount = event.get("amount", event.get("count"))
             if type(amount) is not int or amount < 1:
-                raise ValueError(GAMEPLAY_TEXT["amount_bad"])
+                raise ValueError(t["amount_bad"])
             before_temp = updated["temp_hp"]
             before_hp = updated["hp"]
             absorbed_temp = min(before_temp, amount)
@@ -1239,74 +1279,94 @@ def gameplay_changes(fields, events):
                 touched.add("temp_hp")
             if updated["hp"] != before_hp:
                 touched.add("hp")
-            if absorbed_temp and remaining_dmg:
-                note = (
-                    f"Took {amount} damage: temporary HP absorbed {absorbed_temp} ({before_temp} → {updated['temp_hp']}) "
-                    f"and the remaining {remaining_dmg} reduced current HP ({before_hp} → {updated['hp']}/{updated['max_hp']})."
-                )
-            elif absorbed_temp:
-                note = (
-                    f"Took {amount} damage, fully absorbed by temporary HP ({before_temp} → {updated['temp_hp']}). "
-                    f"Current HP remains {updated['hp']}/{updated['max_hp']}."
-                )
+            if is_it:
+                if absorbed_temp and remaining_dmg:
+                    note = f"Subiti {amount} danni: i PF temporanei ne assorbono {absorbed_temp} ({before_temp} → {updated['temp_hp']}) e i restanti {remaining_dmg} scalano i PF attuali ({before_hp} → {updated['hp']}/{updated['max_hp']})."
+                elif absorbed_temp:
+                    note = f"Subiti {amount} danni, tutti assorbiti dai PF temporanei ({before_temp} → {updated['temp_hp']}). I PF attuali restano {updated['hp']}/{updated['max_hp']}."
+                else:
+                    note = f"Subiti {amount} danni: PF attuali {before_hp} → {updated['hp']}/{updated['max_hp']}."
+                if updated["hp"] == 0 and before_hp > 0:
+                    note += " Sei sceso a 0 PF: inizi i tiri salvezza contro la morte!"
             else:
-                note = f"Took {amount} damage: current HP {before_hp} → {updated['hp']}/{updated['max_hp']}."
-            if updated["hp"] == 0 and before_hp > 0:
-                note += " Dropped to 0 HP: begin death saving throws!"
+                if absorbed_temp and remaining_dmg:
+                    note = f"Took {amount} damage: temporary HP absorbed {absorbed_temp} ({before_temp} → {updated['temp_hp']}) and the remaining {remaining_dmg} reduced current HP ({before_hp} → {updated['hp']}/{updated['max_hp']})."
+                elif absorbed_temp:
+                    note = f"Took {amount} damage, fully absorbed by temporary HP ({before_temp} → {updated['temp_hp']}). Current HP remains {updated['hp']}/{updated['max_hp']}."
+                else:
+                    note = f"Took {amount} damage: current HP {before_hp} → {updated['hp']}/{updated['max_hp']}."
+                if updated["hp"] == 0 and before_hp > 0:
+                    note += " Dropped to 0 HP: begin death saving throws!"
             notices.append(note)
         elif etype == "heal":
             amount = event.get("amount", event.get("healing", event.get("count")))
             if type(amount) is not int or amount < 1:
-                raise ValueError(GAMEPLAY_TEXT["amount_bad"])
+                raise ValueError(t["amount_bad"])
             before_hp = updated["hp"]
             healed = min(amount, updated["max_hp"] - before_hp)
             updated["hp"] = before_hp + healed
             if healed:
                 touched.add("hp")
-            if healed == 0:
-                notices.append(f"HP is already at maximum ({updated['max_hp']}/{updated['max_hp']}).")
-            elif healed < amount:
-                notices.append(
-                    f"Healed {amount} HP: recovered {healed} HP capped at maximum ({before_hp} → {updated['hp']}/{updated['max_hp']})."
-                )
+            if is_it:
+                if healed == 0:
+                    notices.append(f"I PF sono già al massimo ({updated['max_hp']}/{updated['max_hp']}).")
+                elif healed < amount:
+                    notices.append(f"Guarigione di {amount} PF: recuperi {healed} PF fermandoti al massimo ({before_hp} → {updated['hp']}/{updated['max_hp']}).")
+                else:
+                    notices.append(f"Recuperati {healed} PF ({before_hp} → {updated['hp']}/{updated['max_hp']}).")
             else:
-                notices.append(f"Recovered {healed} HP ({before_hp} → {updated['hp']}/{updated['max_hp']}).")
+                if healed == 0:
+                    notices.append(f"HP is already at maximum ({updated['max_hp']}/{updated['max_hp']}).")
+                elif healed < amount:
+                    notices.append(f"Healed {amount} HP: recovered {healed} HP capped at maximum ({before_hp} → {updated['hp']}/{updated['max_hp']}).")
+                else:
+                    notices.append(f"Recovered {healed} HP ({before_hp} → {updated['hp']}/{updated['max_hp']}).")
         elif etype == "long_rest":
             rest_details = []
             if updated["hp"] < updated["max_hp"]:
                 before_hp = updated["hp"]
                 updated["hp"] = updated["max_hp"]
                 touched.add("hp")
-                rest_details.append(f"HP restored to max ({before_hp} → {updated['max_hp']})")
+                rest_details.append(
+                    f"PF ripristinati al massimo ({before_hp} → {updated['max_hp']})"
+                    if is_it else f"HP restored to max ({before_hp} → {updated['max_hp']})"
+                )
             if updated["temp_hp"] > 0:
                 before_temp = updated["temp_hp"]
                 updated["temp_hp"] = 0
                 touched.add("temp_hp")
-                rest_details.append(f"temporary HP cleared ({before_temp} → 0)")
+                rest_details.append(
+                    f"PF temporanei azzerati ({before_temp} → 0)"
+                    if is_it else f"temporary HP cleared ({before_temp} → 0)"
+                )
             if updated["death_success"] or updated["death_failure"]:
                 updated["death_success"] = 0
                 updated["death_failure"] = 0
                 touched.update(("death_success", "death_failure"))
-                rest_details.append("death saves reset")
+                rest_details.append("tiri salvezza contro la morte azzerati" if is_it else "death saves reset")
             if isinstance(updated.get("concentration"), str) and updated["concentration"].strip():
                 updated["concentration"] = ""
                 touched.add("concentration")
-                rest_details.append("concentration cleared")
+                rest_details.append("concentrazione terminata" if is_it else "concentration cleared")
             restored_slots = []
             for used_key, total_key in SLOT_LIMITS:
                 if updated[used_key] > 0:
                     lvl = used_key.split("_")[1]
-                    restored_slots.append(f"level {lvl} ({updated[total_key]}/{updated[total_key]})")
+                    restored_slots.append(
+                        f"{lvl}° liv. ({updated[total_key]}/{updated[total_key]})"
+                        if is_it else f"level {lvl} ({updated[total_key]}/{updated[total_key]})"
+                    )
                     updated[used_key] = 0
                     touched.add(used_key)
             if restored_slots:
-                rest_details.append("spell slots restored: " + ", ".join(restored_slots))
+                prefix = "slot incantesimo ricaricati: " if is_it else "spell slots restored: "
+                rest_details.append(prefix + ", ".join(restored_slots))
             total_pool = parse_hit_dice_pool(updated.get("hit_dice_total", ""))
             current_pool = parse_hit_dice_pool(updated.get("hit_dice_current", ""))
             if total_pool and current_pool and len(total_pool) == len(current_pool):
-                if all(t[1] == c[1] for t, c in zip(total_pool, current_pool)):
-                    total_dice = sum(t[0] for t in total_pool)
-                    missing = sum(max(0, t[0] - c[0]) for t, c in zip(total_pool, current_pool))
+                if all(t_die[1] == c_die[1] for t_die, c_die in zip(total_pool, current_pool)):
+                    total_dice = sum(t_die[0] for t_die in total_pool)
+                    missing = sum(max(0, t_die[0] - c_die[0]) for t_die, c_die in zip(total_pool, current_pool))
                     if missing > 0 and total_dice > 0:
                         regain_budget = max(1, total_dice // 2)
                         before_str = format_hit_dice_pool(current_pool)
@@ -1320,26 +1380,30 @@ def gameplay_changes(fields, events):
                                 break
                         updated["hit_dice_current"] = format_hit_dice_pool(current_pool)
                         touched.add("hit_dice_current")
-                        noun = "hit die" if regained == 1 else "hit dice"
-                        rest_details.append(
-                            f"regained {regained} {noun} ({before_str} → {updated['hit_dice_current']}, "
-                            "D&D 5e rule: half of total rounded down, minimum 1)"
-                        )
+                        if is_it:
+                            noun = "Dado Vita" if regained == 1 else "Dadi Vita"
+                            rest_details.append(f"recuperato {regained} {noun} ({before_str} → {updated['hit_dice_current']}, regola D&D 5e: metà del totale arrotondata per difetto, minimo 1)")
+                        else:
+                            noun = "hit die" if regained == 1 else "hit dice"
+                            rest_details.append(f"regained {regained} {noun} ({before_str} → {updated['hit_dice_current']}, D&D 5e rule: half of total rounded down, minimum 1)")
             if rest_details:
-                notices.append("Long rest: " + "; ".join(rest_details) + ".")
+                notices.append(("Riposo lungo: " if is_it else "Long rest: ") + "; ".join(rest_details) + ".")
             else:
-                notices.append("Long rest: the character is already fully rested (HP, spell slots, and hit dice are at maximum).")
+                notices.append(
+                    "Riposo lungo: il personaggio è già completamente riposato (PF, slot incantesimo e Dadi Vita sono già al massimo)."
+                    if is_it else "Long rest: the character is already fully rested (HP, spell slots, and hit dice are at maximum)."
+                )
         else:
-            raise ValueError(GAMEPLAY_TEXT["event_bad"])
+            raise ValueError(t["event_bad"])
     return {key: updated[key] for key in touched}, " ".join(notices)
 
 
-def build_proposal(character, values):
+def build_proposal(character, values, lang="en"):
     original = character["fields"]
     fields = original.copy()
     for key, value in values.items():
         if key not in FIELDS:
-            raise ValueError("Which sheet field should I edit?")
+            raise ValueError("Quale campo della scheda vuoi modificare?" if lang == "it" else "Which sheet field should I edit?")
         fields[key] = value.strip() if isinstance(value, str) else value
     notice = ""
     if type(fields["hp"]) is int and type(fields["max_hp"]) is int and fields["hp"] > fields["max_hp"]:
@@ -1347,10 +1411,10 @@ def build_proposal(character, values):
             validate_character(fields)
         limit = fields["max_hp"]
         fields["hp"] = limit
-        notice = (
-            f"Hit points are already at their maximum ({limit}/{limit})." if original["hp"] == limit
-            else f"Hit points are capped at {limit}."
-        )
+        if lang == "it":
+            notice = f"I PF sono già al massimo ({limit}/{limit})." if original["hp"] == limit else f"I PF si fermano al massimo di {limit}."
+        else:
+            notice = f"Hit points are already at their maximum ({limit}/{limit})." if original["hp"] == limit else f"Hit points are capped at {limit}."
     validate_character(fields)
     after = {**character, "fields": fields}
     changes = {key: {"before": original[key], "after": value} for key, value in fields.items() if original[key] != value}
@@ -1489,7 +1553,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(answer(text, data.get("history")))
             elif self.path == "/api/propose":
                 if data.get("action") == "long_rest":
-                    self.send(proposal({"character_id": data.get("character_id"), "action": "long_rest"}))
+                    self.send(proposal({"character_id": data.get("character_id"), "action": "long_rest", "lang": data.get("lang")}))
                 else:
                     text = data["text"].strip()
                     if not 0 < len(text) <= 1000:
@@ -1502,7 +1566,7 @@ class Handler(BaseHTTPRequestHandler):
                 changes = data["fields"]
                 if not isinstance(changes, dict) or len(changes) > len(FIELDS):
                     raise ValueError("Invalid fields.")
-                self.send(build_proposal(character, changes))
+                self.send(build_proposal(character, changes, lang=detect_lang(data)))
             elif self.path == "/api/characters":
                 self.send(create_character(data["name"]), 201)
             elif self.path == "/api/save":
