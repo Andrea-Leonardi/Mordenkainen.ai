@@ -1106,14 +1106,20 @@ STATBLOCK_HP_RE = re.compile(
     r"(?<![A-Za-zÀ-ÿ])(Punti\s+Ferita|Hit\s+Points)\s*:?\s*\d+(?:\s*\(\s*\d+\s*[dD]\s*\d+(?:\s*[+\-−]\s*\d+)?\s*\))?",
     re.IGNORECASE,
 )
+STATBLOCK_AC_RE = re.compile(
+    r"(?<![A-Za-zÀ-ÿ])(Classe\s+Armatura|Armor\s+Class)\s*:?\s*\d+(?:\s*\([^)\n]{1,60}\))?",
+    re.IGNORECASE,
+)
 
 
-def redact_non_player_hp(text):
-    return STATBLOCK_HP_RE.sub(r"\1 [riservato al Master]", text)
+def redact_non_player_stats(text):
+    text = STATBLOCK_HP_RE.sub(r"\1 [riservato al Master]", text)
+    text = STATBLOCK_AC_RE.sub(r"\1 [riservato al Master]", text)
+    return text
 
 
 def register_source_text(body, role="player"):
-    return redact_non_player_hp(body) if role == "player" else body
+    return redact_non_player_stats(body) if role == "player" else body
 
 
 def read_manual_page_text(manual, page, campaign_id=None, role="player"):
@@ -1837,9 +1843,9 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
 
     player_hp_rule = (
         " ANTI-METAGAMING RULE (STRICT): NEVER reveal, quote, or estimate the Hit Points (HP / PF / Punti Ferita / hit dice) "
-        "of ANY monster, creature, enemy, or NPC — not from passages, not from PDF images, and not from general D&D knowledge. "
-        "You may ONLY state the HP of the active player's own character (and spell/potion healing amounts or HP thresholds stated in spell descriptions). "
-        "If asked for a monster's or NPC's HP, reply that enemy/NPC HP is hidden from players and reserved for the Master."
+        "OR the Armor Class (AC / CA / Classe Armatura) of ANY monster, creature, enemy, or NPC — not from passages, not from PDF images, and not from general D&D knowledge. "
+        "You may ONLY state the HP and AC of the active player's own character (and spell/item effects, armor table rules, or HP thresholds stated in spell/equipment rules). "
+        "If asked for a monster's or NPC's HP or AC, reply that enemy/NPC HP and AC are hidden from players and reserved for the Master."
     )
     if role == "dm":
         role_note = (
