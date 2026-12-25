@@ -210,6 +210,9 @@ main { width: 100%; max-width: 103rem; margin-inline: auto; padding: clamp(.9rem
 .header p, .meta { color: var(--muted); margin: .45rem 0 0 }
 .header-line { display: flex; justify-content: space-between; align-items: end; gap: .8rem; flex-wrap: wrap }
 #general { max-width: 58rem; margin-inline: auto }
+#general .header { text-align: center }
+.chat-panel-bar { display: flex; justify-content: flex-end; margin-bottom: .55rem }
+.chat-panel-bar button { padding: .34rem .7rem; font-size: .84rem }
 .panel { border: 1px solid var(--line); border-radius: .85rem; background: var(--surface); padding: 1rem; margin-bottom: 1rem }
 .conversation { background: linear-gradient(150deg,#1d1e29 0%,var(--surface) 48%) }
 .roster-heading { margin-top: 1.7rem }
@@ -516,14 +519,14 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 <p id="status" role="status"></p>
 <div id="general">
 <header class="header">
-<div class="header-line">
 <h1 id="general-heading" data-i18n="generalTitle">Player assistant</h1>
-<button id="new-conversation" class="secondary" type="button" hidden data-i18n="newChat">New chat</button>
-</div>
 <p id="dm-chat-hint" class="dm-hint" hidden data-i18n="dmChatHint">Master mode active: the assistant can also access private DM campaign documents and party sheets.</p>
 <p id="index-status" hidden></p>
 </header>
 <section class="panel conversation" aria-label="Conversation">
+<div class="chat-panel-bar">
+<button id="new-conversation" class="secondary" type="button" data-i18n="newChat">New chat</button>
+</div>
 <div id="general-chat" class="transcript" aria-live="polite"></div>
 <form id="general-form" class="composer">
 <label class="sr-only" for="question" data-i18n="campaignMessage">Campaign message</label>
@@ -2836,7 +2839,6 @@ el('new-conversation').onclick = () => {
   if (busy) return;
   generalTurns = [];
   el('general-chat').replaceChildren();
-  el('new-conversation').hidden = true;
   el('question').value = ''; sizeComposer(el('question'));
   el('question').focus();
 };
@@ -2847,7 +2849,6 @@ el('general-form').onsubmit = event => {
     if (!text) throw new Error(t().enterQuestion);
     const data = await api('ask', {text, history: generalTurns.slice(-24)});
     generalTurns = [...generalTurns.slice(-22), {role: 'user', text}, {role: 'assistant', text: data.answer.slice(0, 2500)}];
-    el('new-conversation').hidden = false;
     bubble(el('general-chat'), 'user', text);
     bubble(el('general-chat'), 'assistant', data.answer, data);
     el('question').value = ''; sizeComposer(el('question'));
