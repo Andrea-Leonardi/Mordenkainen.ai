@@ -8,6 +8,7 @@ import re
 import secrets
 import sqlite3
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -1190,6 +1191,9 @@ def resolve_think_value(think):
     return True
 
 
+THINK_UNSUPPORTED = set()
+
+
 def ollama_chat(messages, schema=None, tools=None, max_output=650, timeout=180, think=False, on_token=None, on_thinking=None):
     think_val = resolve_think_value(think)
     effective_predict = max_output + 1800 if think_val else max_output
@@ -1205,6 +1209,7 @@ def ollama_chat(messages, schema=None, tools=None, max_output=650, timeout=180, 
         candidates.extend([True, False])
     elif think_val is True:
         candidates.append(False)
+    candidates = [c for c in candidates if (OLLAMA_URL, MODEL, c) not in THINK_UNSUPPORTED] or [False]
 
     want_stream = on_token is not None and schema is None
     last_error = None
@@ -1219,17 +1224,22 @@ def ollama_chat(messages, schema=None, tools=None, max_output=650, timeout=180, 
         if tools is not None:
             payload["tools"] = tools
         req = urllib.request.Request(f"{OLLAMA_URL}/api/chat", json.dumps(payload).encode(), headers)
+        t0 = time.perf_counter()
+        first_token_at = None
+        first_think_at = None
         try:
             with MODEL_LOCK, urllib.request.urlopen(req, timeout=timeout) as response:
                 if not want_stream:
-                    msg = json.load(response)["message"]
-                    if msg.get("thinking"):
-                        print(f"[think:{current_think}] {len(msg['thinking'])} chars", flush=True)
+                    data = json.load(response)
+                    wall = time.perf_counter() - t0
+                    msg = data["message"]
+                    _log_ollama_stats(data, current_think, wall, len(msg.get("thinking") or ""), stream=False)
                     return msg
                 content_parts = []
                 thinking_len = 0
                 thinking_notified = False
                 tool_calls = []
+                last_chunk = {}
                 for raw_line in response:
                     line = raw_line.strip()
                     if not line:
@@ -1241,6 +1251,8 @@ def ollama_chat(messages, schema=None, tools=None, max_output=650, timeout=180, 
                     cmsg = chunk.get("message") or {}
                     th = cmsg.get("thinking") or ""
                     if th:
+                        if first_think_at is None:
+                            first_think_at = time.perf_counter() - t0
                         thinking_len += len(th)
                         if not thinking_notified and on_thinking:
                             thinking_notified = True
@@ -1250,12 +1262,15 @@ def ollama_chat(messages, schema=None, tools=None, max_output=650, timeout=180, 
                         tool_calls.extend(tc)
                     piece = cmsg.get("content") or ""
                     if piece:
+                        if first_token_at is None:
+                            first_token_at = time.perf_counter() - t0
                         content_parts.append(piece)
                         on_token(piece)
                     if chunk.get("done"):
+                        last_chunk = chunk
                         break
-                if thinking_len:
-                    print(f"[think:{current_think}] {thinking_len} chars (stream)", flush=True)
+                wall = time.perf_counter() - t0
+                _log_ollama_stats(last_chunk, current_think, wall, thinking_len, ttft=first_token_at, stream=True)
                 msg = {"role": "assistant", "content": "".join(content_parts)}
                 if tool_calls:
                     msg["tool_calls"] = tool_calls
@@ -1268,6 +1283,8 @@ def ollama_chat(messages, schema=None, tools=None, max_output=650, timeout=180, 
                 detail = f"HTTP {error.code}: {raw_err[:200]}"
             last_error = RuntimeError(f"Ollama ({OLLAMA_URL}): {detail}")
             if "think" in detail.lower() and current_think is not False:
+                THINK_UNSUPPORTED.add((OLLAMA_URL, MODEL, current_think))
+                print(f"[think] '{current_think}' unsupported by {MODEL}, caching fallback", flush=True)
                 continue
             raise last_error from error
         except (OSError, urllib.error.URLError) as error:
@@ -1275,6 +1292,29 @@ def ollama_chat(messages, schema=None, tools=None, max_output=650, timeout=180, 
                 f"Cannot reach Ollama at {OLLAMA_URL}. Start Ollama (locally or on Colab) and pull '{MODEL}'."
             ) from error
     raise last_error
+
+
+def _log_ollama_stats(data, think_val, wall, thinking_chars, ttft=None, stream=False):
+    load_s = (data.get("load_duration") or 0) / 1e9
+    p_tok = data.get("prompt_eval_count") or 0
+    p_s = (data.get("prompt_eval_duration") or 0) / 1e9
+    e_tok = data.get("eval_count") or 0
+    e_s = (data.get("eval_duration") or 0) / 1e9
+    p_tps = (p_tok / p_s) if p_s > 0 else 0.0
+    e_tps = (e_tok / e_s) if e_s > 0 else 0.0
+    parts = [f"think={think_val}"]
+    if load_s >= 0.05:
+        parts.append(f"load={load_s:.2f}s")
+    if p_tok or p_s:
+        parts.append(f"prefill={p_s:.2f}s ({p_tok} tok, {p_tps:.0f} t/s)")
+    if ttft is not None:
+        parts.append(f"ttft={ttft:.2f}s")
+    if e_tok or e_s:
+        parts.append(f"gen={e_s:.2f}s ({e_tok} tok, {e_tps:.1f} t/s)")
+    if thinking_chars:
+        parts.append(f"think_chars={thinking_chars}")
+    parts.append(f"wall={wall:.2f}s")
+    print("[ollama] " + " | ".join(parts), flush=True)
 
 
 def ask_model(system, data, schema=None, max_output=650, think=False):
@@ -1639,9 +1679,13 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
         if on_event:
             on_event(event)
 
+    t_start = time.perf_counter()
     history = [] if history is None else history
     campaign = get_campaign(campaign_id)
+    t_rw0 = time.perf_counter()
     standalone = question_context(question, history)
+    t_rewrite = time.perf_counter() - t_rw0
+    t_rag0 = time.perf_counter()
     sources = retrieve(standalone, campaign_id=campaign_id, role=role, limit=5)
     direct_spell = bool(sources and "end_page" in sources[0])
     focus = ""
@@ -1780,39 +1824,59 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
         role_note = (
             " You are assisting PLAYERS: answer strictly using manuals, house rules, session notes, public campaign documents, and character sheets."
         )
-    initial_payload = {
+    static_ctx = {
         "campaign": campaign["name"],
         "role": role,
-        "question": question,
-        "standalone_question": standalone,
-        "conversation_history": conversation_history,
         "house_rules": rules,
         "campaign_sessions_available": session_index,
         "campaign_documents_available": doc_names,
-        "passages": initial_passages,
-        "manual_index_status": index_status,
-        "answer_focus": focus,
     }
     if active_char:
-        initial_payload["active_player_sheet_summary"] = active_char["quick"]
+        static_ctx["active_player_sheet_summary"] = active_char["quick"]
     elif party_roster:
-        initial_payload["party_characters"] = party_roster
+        static_ctx["party_characters"] = party_roster
+    if index_status:
+        static_ctx["manual_index_status"] = index_status
+
+    turn_payload = {
+        "question": question,
+        "passages": initial_passages,
+    }
+    if standalone != question:
+        turn_payload["standalone_question"] = standalone
+    if focus:
+        turn_payload["answer_focus"] = focus
     if characters:
-        initial_payload["characters"] = characters
-    first_user_text = json.dumps(initial_payload, ensure_ascii=False)
+        turn_payload["characters"] = characters
+
+    latest_user_text = json.dumps(turn_payload, ensure_ascii=False)
     if initial_image_labels:
-        first_user_text = (
+        latest_user_text = (
             f"Original PDF page images attached to this message: {', '.join(initial_image_labels)}. "
             "For any table information on those pages, read EXCLUSIVELY from the attached image.\n\n"
-            + first_user_text
+            + latest_user_text
         )
-    first_user_msg = {"role": "user", "content": first_user_text}
+    latest_user_msg = {"role": "user", "content": latest_user_text}
     if initial_images:
-        first_user_msg["images"] = initial_images
+        latest_user_msg["images"] = initial_images
+    # Stable prefix in system + real conversation turns -> maximizes Ollama KV-cache reuse
     messages = [
-        {"role": "system", "content": ANSWER_SYSTEM_PROMPT + role_note},
-        first_user_msg,
+        {
+            "role": "system",
+            "content": (
+                ANSWER_SYSTEM_PROMPT + role_note
+                + "\n\nCAMPAIGN CONTEXT:\n" + json.dumps(static_ctx, ensure_ascii=False)
+            ),
+        },
+        *(
+            {"role": turn["role"], "content": turn["text"]}
+            for turn in conversation_history
+        ),
+        latest_user_msg,
     ]
+    t_rag = time.perf_counter() - t_rag0
+    t_llm0 = time.perf_counter()
+    tool_count = 0
 
     stream_token = (lambda piece: emit({"type": "token", "text": piece})) if on_event else None
     stream_think = (lambda: emit({"type": "status", "stage": "thinking"})) if on_event else None
@@ -1872,6 +1936,7 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
                 else:
                     args = raw_args if isinstance(raw_args, dict) else {}
                 print(f"[tool:{role}] {name}({args})", flush=True)
+                tool_count += 1
                 emit({"type": "status", "stage": name})
                 try:
                     if name == "search_manuals":
@@ -1976,6 +2041,13 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
     )
     if direct_spell and len(collected_sources) == 1 and "[1]" not in response:
         response = response.rstrip() + "\n\nSource: [1]."
+    t_llm = time.perf_counter() - t_llm0
+    t_total = time.perf_counter() - t_start
+    print(
+        f"[timing] rewrite={t_rewrite:.2f}s | rag={t_rag:.2f}s | llm={t_llm:.2f}s | "
+        f"total={t_total:.2f}s | tools={tool_count} | passages={len(initial_passages)} | img={visual_count}",
+        flush=True,
+    )
     result = {"answer": response.strip(), "sources": collected_sources, "rules": rules, "index_status": index_status}
     emit({"type": "done", **result})
     return result
