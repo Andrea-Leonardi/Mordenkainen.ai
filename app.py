@@ -1102,6 +1102,20 @@ def retrieve(question, manual=None, limit=6, only_tables=False, campaign_id=None
     return found
 
 
+STATBLOCK_HP_RE = re.compile(
+    r"(?<![A-Za-zÀ-ÿ])(Punti\s+Ferita|Hit\s+Points)\s*:?\s*\d+(?:\s*\(\s*\d+\s*[dD]\s*\d+(?:\s*[+\-−]\s*\d+)?\s*\))?",
+    re.IGNORECASE,
+)
+
+
+def redact_non_player_hp(text):
+    return STATBLOCK_HP_RE.sub(r"\1 [riservato al Master]", text)
+
+
+def register_source_text(body, role="player"):
+    return redact_non_player_hp(body) if role == "player" else body
+
+
 def read_manual_page_text(manual, page, campaign_id=None, role="player"):
     # Allow reading a campaign session note directly by passing "notes" / "session" + session_number
     if campaign_id and isinstance(manual, str) and re.search(r"\b(?:note|notes|appunt|session)", manual.casefold()):
@@ -1154,7 +1168,7 @@ def read_manual_page_text(manual, page, campaign_id=None, role="player"):
         "source": label,
         "page": page,
         "has_table": has_html_table(raw_joined),
-        "body": clean_passage_text(raw_joined),
+        "body": register_source_text(clean_passage_text(raw_joined), role=role),
     }
 
 
@@ -1751,7 +1765,7 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
     source_index = {}
 
     def register_source(source_name, page, body, end_page=None, visual=False, max_len=1800):
-        clean_body = clean_passage_text(body)[:max_len]
+        clean_body = register_source_text(clean_passage_text(body), role=role)[:max_len]
         if visual:
             prefix = "[Page visually inspected from the original PDF]"
             clean_body = f"{prefix}\n{clean_body}".strip() if clean_body else prefix
@@ -1821,6 +1835,12 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
             passage_view["end_page"] = item["end_page"]
         initial_passages.append(passage_view)
 
+    player_hp_rule = (
+        " ANTI-METAGAMING RULE (STRICT): NEVER reveal, quote, or estimate the Hit Points (HP / PF / Punti Ferita / hit dice) "
+        "of ANY monster, creature, enemy, or NPC — not from passages, not from PDF images, and not from general D&D knowledge. "
+        "You may ONLY state the HP of the active player's own character (and spell/potion healing amounts or HP thresholds stated in spell descriptions). "
+        "If asked for a monster's or NPC's HP, reply that enemy/NPC HP is hidden from players and reserved for the Master."
+    )
     if role == "dm":
         role_note = (
             " You are currently assisting the DUNGEON MASTER (DM): you may freely consult and cite private [DM] campaign documents, "
@@ -1834,10 +1854,12 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
             "if that already answers the question (spells, cantrips, slots, attacks, AC, HP), answer immediately WITHOUT calling get_character_sheet(). "
             "Call get_character_sheet() only when you need other fields (ability scores, skills, proficiencies, coins, equipment, features, backstory). "
             "Answer strictly using manuals, house rules, session notes, public campaign documents, and their own sheet."
+            + player_hp_rule
         )
     else:
         role_note = (
             " You are assisting PLAYERS: answer strictly using manuals, house rules, session notes, public campaign documents, and character sheets."
+            + player_hp_rule
         )
     static_ctx = {
         "campaign": campaign["name"],
@@ -1982,7 +2004,7 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
                                 "manual": hit.get("raw_source", hit["source"]),
                                 "page": hit["page"],
                                 "has_table": bool(hit.get("has_table")),
-                                "excerpt": hit["body"][:1100],
+                                "excerpt": collected_sources[sid - 1]["body"][:1100],
                             })
                         tool_result = {"results": results, "count": len(results)}
                     elif name == "read_page_text":
