@@ -7,6 +7,15 @@ from character_fields import SKILLS
 INK = (0.10, 0.12, 0.15)
 ABILITIES = ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma")
 ABILITY_NAMES = ("Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma")
+ABILITY_NAMES_IT = ("Forza", "Destrezza", "Costituzione", "Intelligenza", "Saggezza", "Carisma")
+SKILL_LABELS_IT = {
+    "acrobatics": "Acrobazia", "animal_handling": "Addestrare Animali", "arcana": "Arcano",
+    "athletics": "Atletica", "stealth": "Furtività", "investigation": "Indagare",
+    "deception": "Inganno", "intimidation": "Intimidire", "performance": "Intrattenere",
+    "insight": "Intuizione", "medicine": "Medicina", "nature": "Natura",
+    "perception": "Percezione", "persuasion": "Persuasione", "sleight_of_hand": "Rapidità di Mano",
+    "religion": "Religione", "survival": "Sopravvivenza", "history": "Storia",
+}
 
 
 def signed(value):
@@ -42,7 +51,7 @@ def first(page, f):
     identity = [
         ((264, 43, 372, 57), class_text(f)), ((376, 43, 471, 57), f["background"]),
         ((474, 43, 565, 57), f["player"]), ((264, 69, 371, 83), f["ancestry"]),
-        ((376, 69, 470, 83), f["experience"] or ""), ((474, 69, 565, 83), f["alignment"]),
+        ((376, 69, 470, 83), f["alignment"]), ((474, 69, 565, 83), f["experience"] or ""),
     ]
     for box, value in identity:
         draw(page, box, value, 10)
@@ -51,14 +60,17 @@ def first(page, f):
         draw(page, (22, top, 78, top + 28), f[key], 19, center=True, bold=True)
         draw(page, (34, top + 30, 66, top + 45), signed((f[key] - 10) // 2), 10, center=True, bold=True)
         save_y = 196.5 + 13.5 * i
-        proficient = ABILITY_NAMES[i].casefold() in f["save_proficiencies"].casefold()
+        saves_low = f["save_proficiencies"].casefold()
+        proficient = ABILITY_NAMES[i].casefold() in saves_low or ABILITY_NAMES_IT[i].casefold() in saves_low
         saving_throw = (f[key] - 10) // 2 + (f["proficiency_bonus"] if proficient else 0)
         draw(page, (102, save_y, 120, save_y + 13), signed(saving_throw), 9, center=True)
         skill_mark(page, (96, save_y + 6), proficient)
+    skills_low = f["skill_proficiencies"].casefold()
     for i, (key, label) in enumerate(SKILLS):
         top = 311.5 + 13.5 * i
         draw(page, (102, top, 121, top + 13), signed(f[key]), 9, center=True)
-        skill_mark(page, (96, top + 6), label.casefold() in f["skill_proficiencies"].casefold())
+        it_label = SKILL_LABELS_IT.get(key, "")
+        skill_mark(page, (96, top + 6), label.casefold() in skills_low or (it_label and it_label.casefold() in skills_low))
     for box, value, size in [
         ((217, 129, 263, 156), f["armor_class"], 18),
         ((272, 131, 322, 158), signed(f["initiative"]), 16),
@@ -130,7 +142,8 @@ def spell_levels(f):
 def third(page, f):
     draw(page, (64, 51, 251, 79), class_text(f), 15, bold=True)
     ability = f["spellcasting_ability"]
-    if ability.casefold() in {name.casefold() for name in ABILITY_NAMES}:
+    all_abilities = {name.casefold() for name in (*ABILITY_NAMES, *ABILITY_NAMES_IT)}
+    if ability.casefold() in all_abilities:
         ability = ability[:3].upper()
     for x, value in ((309, ability), (410, f["spell_dc"]), (513, signed(f["spell_attack"]))):
         draw(page, (x-42, 48, x+42, 77), value, 15, center=True, bold=True)
