@@ -11,6 +11,7 @@
   --bg: #101117; --side: #15151d; --surface: #1b1c25; --raised: #232431;
   --line: #333440; --text: #f3efe6; --muted: #aeaeba; --gold: #efc783;
   --gold-dark: #211a12; --violet: #c2b2f3; --danger: #ffc0b7;
+  --sidebar-w: 18.5rem;
   font: 16px/1.55 system-ui, sans-serif;
 }
 * { box-sizing: border-box }
@@ -32,8 +33,11 @@ p { margin: .5rem 0 1rem }
 .brand { display: flex; align-items: center; gap: .6rem; color: var(--text); font: 500 clamp(1.05rem,2vw,1.42rem) Georgia, serif; white-space: nowrap }
 .brand img { width: 2.4rem; height: 2.4rem; object-fit: contain }
 .brand em { color: var(--gold); font-style: normal }
-.shell { display: grid; grid-template-columns: 15.75rem minmax(0, 1fr); min-height: 100vh }
-.sidebar { position: sticky; top: 0; height: 100vh; overflow: auto; padding: 1.25rem 1rem; background: var(--side); border-right: 1px solid var(--line) }
+.shell { display: grid; grid-template-columns: clamp(13.75rem, var(--sidebar-w), 45vw) 6px minmax(0, 1fr); min-height: 100vh }
+.sidebar { position: sticky; top: 0; height: 100vh; overflow: auto; padding: 1.25rem 1rem; background: var(--side); border-right: 1px solid var(--line); min-width: 0 }
+.sidebar-resizer { position: sticky; top: 0; height: 100vh; cursor: col-resize; touch-action: none; background: transparent; transition: background .15s }
+.sidebar-resizer:hover, body.resizing .sidebar-resizer { background: rgba(239, 199, 131, .35) }
+body.resizing { cursor: col-resize; user-select: none }
 .sidebar .brand { margin: .3rem .1rem 2rem }
 .sidebar a { display: flex; align-items: center; text-decoration: none; padding: .58rem .7rem; border-radius: .5rem; border: 1px solid transparent; color: var(--muted) }
 .sidebar a:hover { color: var(--text); background: var(--raised) }
@@ -87,12 +91,12 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 .preview, pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere }
 .preview { border-left: 3px solid var(--gold); background: #25232a; padding: .55rem .75rem; margin-top: .7rem }
 @media (max-width: 960px) {
-  .shell { grid-template-columns: 12.75rem minmax(0,1fr) }
   .character-layout { grid-template-columns: minmax(0,1fr) }
   .chat { position: static }
 }
 @media (max-width: 640px) {
   .shell { display: block }
+  .sidebar-resizer { display: none }
   .sidebar { position: static; height: auto; padding: .65rem .8rem; border-right: 0; border-bottom: 1px solid var(--line) }
   .sidebar .brand { margin: 0 0 .45rem }
   .sidebar a { display: inline-flex; margin-right: .25rem; padding: .35rem .55rem }
@@ -110,8 +114,9 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 .compose-actions { display:flex; flex:none; gap:.28rem; align-items:center }
 .composer .send-button { font-size:1.35rem; line-height:1 }
 .sheet-chat-title { display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap; margin-bottom:.7rem }
-.lang-row { display:flex; align-items:center; justify-content:space-between; gap:.6rem; margin-bottom:1.1rem }
-.sidebar .brand { margin:0 }
+.lang-row { display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap; margin-bottom:1.1rem }
+.sidebar .brand { margin:0; font-size:1.18rem }
+.sidebar .brand img { width:2rem; height:2rem }
 #login .brand { margin:0; font-size:1.75rem }
 .lang-switch { display:inline-flex; border:1px solid var(--line); border-radius:.5rem; overflow:hidden; background:#13141b; flex:none }
 .lang-switch button { margin:0; padding:.26rem .52rem; border:0; border-radius:0; background:transparent; color:var(--muted); font-size:.78rem; font-weight:700; letter-spacing:.04em }
@@ -203,6 +208,7 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 </form>
 </details>
 </nav>
+<div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize · Double-click to reset"></div>
 <main>
 <p id="status" role="status"></p>
 <div id="general">
@@ -989,6 +995,39 @@ function sizeComposer(input) {
   input.style.height = 'auto';
   input.style.height = Math.min(input.scrollHeight, 144) + 'px';
 }
+(function initSidebarResize() {
+  const handle = el('sidebar-resizer');
+  const setWidth = px => {
+    const clamped = Math.max(220, Math.min(480, Math.round(px)));
+    document.documentElement.style.setProperty('--sidebar-w', clamped + 'px');
+    return clamped;
+  };
+  const saved = Number(localStorage.getItem('mordenkainen-sidebar-w'));
+  if (saved >= 220 && saved <= 480) setWidth(saved);
+  let dragging = false;
+  handle.addEventListener('pointerdown', event => {
+    dragging = true;
+    document.body.classList.add('resizing');
+    handle.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  handle.addEventListener('pointermove', event => {
+    if (!dragging) return;
+    setWidth(event.clientX);
+  });
+  const stop = event => {
+    if (!dragging) return;
+    dragging = false;
+    document.body.classList.remove('resizing');
+    localStorage.setItem('mordenkainen-sidebar-w', String(setWidth(event.clientX)));
+  };
+  handle.addEventListener('pointerup', stop);
+  handle.addEventListener('pointercancel', stop);
+  handle.addEventListener('dblclick', () => {
+    document.documentElement.style.removeProperty('--sidebar-w');
+    localStorage.removeItem('mordenkainen-sidebar-w');
+  });
+})();
 applyLanguage();
 if (code) run(() => refresh(true));
 </script>
