@@ -2373,6 +2373,36 @@ def list_unassigned_characters():
     return [character_summary(row) for row in rows]
 
 
+def list_all_characters_with_campaign():
+    with database() as db:
+        rows = db.execute("""
+            SELECT c.id, c.campaign_id, c.name, c.level, c.profile,
+                   camp.name AS campaign_name
+            FROM characters c
+            LEFT JOIN campaigns camp ON camp.id = c.campaign_id
+            ORDER BY c.name
+        """).fetchall()
+    items = []
+    for row in rows:
+        summary = character_summary(row)
+        summary["campaign_id"] = row["campaign_id"]
+        summary["campaign_name"] = row["campaign_name"]
+        items.append(summary)
+    return items
+
+
+def delete_character_permanently(character_id):
+    try:
+        cid = int(character_id)
+    except (ValueError, TypeError) as error:
+        raise ValueError("Invalid character ID.") from error
+    with database() as db:
+        deleted = db.execute("DELETE FROM characters WHERE id=?", (cid,))
+        if deleted.rowcount != 1:
+            raise ValueError("Character not found.")
+    return {"deleted": True, "id": cid}
+
+
 def detach_character(character_id, campaign_id):
     try:
         cid = int(character_id)
@@ -2565,6 +2595,7 @@ class Handler(BaseHTTPRequestHandler):
                 payload["unassigned_characters"] = list_unassigned_characters()
             if role == "dm":
                 payload["unassigned_characters"] = list_unassigned_characters()
+                payload["all_characters"] = list_all_characters_with_campaign()
                 payload["dm_documents"] = list_campaign_documents(campaign_id, include_dm=True)
                 payload["campaign_settings"] = {
                     "name": campaign["name"],
@@ -2671,6 +2702,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.require_role(sess, "dm"):
                     return
                 self.send(detach_character(data.get("character_id"), campaign_id=campaign_id))
+            elif self.path == "/api/dm/characters/delete":
+                if not self.require_role(sess, "dm"):
+                    return
+                self.send(delete_character_permanently(data.get("character_id")))
             elif self.path == "/api/save":
                 if not self.require_role(sess, "player"):
                     return

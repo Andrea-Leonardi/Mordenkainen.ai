@@ -544,6 +544,8 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 <div id="dm-active-chars" class="doc-list"></div>
 <h3 style="margin-top:1rem" data-i18n="dmArchivedCharsHeading">Archived / available characters</h3>
 <div id="dm-archived-chars" class="doc-list"></div>
+<h3 style="margin-top:1rem" data-i18n="dmAllCharsHeading">All characters (permanent delete)</h3>
+<div id="dm-all-chars" class="doc-list"></div>
 </section>
 <section class="panel">
 <h2 data-i18n="campaignDocsTitle">Campaign documents</h2>
@@ -788,6 +790,12 @@ const I18N = {
     removeFromCampaignBtn: 'Remove from campaign', reattachBtn: 'Add back',
     noActiveChars: 'No characters in this campaign yet.',
     confirmRemoveChar: name => `Remove "${name}" from this campaign? The character sheet will NOT be deleted and will stay available under Existing characters.`,
+    dmAllCharsHeading: 'All characters (permanent delete)',
+    unassignedLabel: 'Unassigned',
+    deletePermanentlyBtn: 'Delete permanently',
+    noGlobalChars: 'No characters found.',
+    confirmDeleteChar1: label => `Warning (1/2): Permanently delete "${label}"? All character sheet data will be lost forever.`,
+    confirmDeleteChar2: name => `Final confirmation (2/2): Are you completely sure you want to permanently delete "${name}"? This cannot be undone.`,
   },
   it: {
     pinLabel: 'PIN della campagna', signIn: 'Entra',
@@ -876,6 +884,12 @@ const I18N = {
     removeFromCampaignBtn: 'Rimuovi dalla campagna', reattachBtn: 'Riaggiungi',
     noActiveChars: 'Nessun personaggio in questa campagna.',
     confirmRemoveChar: name => `Rimuovere "${name}" da questa campagna? La scheda NON verrà eliminata e resterà disponibile tra i personaggi esistenti.`,
+    dmAllCharsHeading: 'Tutti i personaggi (eliminazione definitiva)',
+    unassignedLabel: 'Non assegnato',
+    deletePermanentlyBtn: 'Elimina definitivamente',
+    noGlobalChars: 'Nessun personaggio presente.',
+    confirmDeleteChar1: label => `Attenzione (1/2): eliminare DEFINITIVAMENTE "${label}"? Tutti i dati della scheda andranno persi per sempre.`,
+    confirmDeleteChar2: name => `Conferma finale (2/2): sei davvero sicuro di voler cancellare per sempre "${name}"? Questa operazione è irreversibile.`,
   },
 };
 const IT_FIELDS = {
@@ -2008,6 +2022,34 @@ function renderDmCharacters() {
       return row;
     }));
   }
+  const allBox = el('dm-all-chars');
+  const allChars = state.all_characters || [];
+  if (!allChars.length) {
+    allBox.replaceChildren(make('p', dict.noGlobalChars, 'meta'));
+  } else {
+    allBox.replaceChildren(...allChars.map(c => {
+      const campLabel = c.campaign_name || dict.unassignedLabel;
+      const displayLabel = `${c.name} | ${campLabel}`;
+      const row = make('div', undefined, 'doc-item');
+      const info = make('div');
+      info.append(make('strong', displayLabel));
+      const meta = [c.class_name && `${c.class_name} ${c.level}`, c.ancestry].filter(Boolean).join(' · ');
+      if (meta) info.append(make('small', meta));
+      const btn = make('button', dict.deletePermanentlyBtn, 'secondary danger-btn');
+      btn.type = 'button';
+      btn.onclick = () => {
+        if (!confirm(dict.confirmDeleteChar1(displayLabel))) return;
+        if (!confirm(dict.confirmDeleteChar2(c.name))) return;
+        run(async () => {
+          await api('dm/characters/delete', {character_id: c.id});
+          if (routeCharId() === c.id) location.hash = '#dm';
+          await refresh(true);
+        });
+      };
+      row.append(info, btn);
+      return row;
+    }));
+  }
 }
 function renderDmConsole(forceForm = false) {
   if (!state || !isDm()) return;
@@ -2152,6 +2194,7 @@ async function refresh(force = false) {
     || JSON.stringify(state.characters) !== JSON.stringify(next.characters)
     || JSON.stringify(state.picker_characters) !== JSON.stringify(next.picker_characters)
     || JSON.stringify(state.unassigned_characters) !== JSON.stringify(next.unassigned_characters)
+    || JSON.stringify(state.all_characters) !== JSON.stringify(next.all_characters)
     || JSON.stringify(state.sessions) !== JSON.stringify(next.sessions)
     || JSON.stringify(state.dm_documents) !== JSON.stringify(next.dm_documents)
     || state.campaign?.name !== next.campaign?.name
