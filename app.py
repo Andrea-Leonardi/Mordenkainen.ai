@@ -2526,10 +2526,14 @@ class Handler(BaseHTTPRequestHandler):
                 delete_session(campaign_id, data.get("id"))
                 self.send({"deleted": True})
             elif self.path == "/api/models":
+                if not self.require_role(sess, "dm"):
+                    return
                 mode = str(data.get("mode") or "local").strip().lower()
                 raw_url = LOCAL_OLLAMA_URL if mode == "local" else (data.get("ollama_url") or REMOTE_OLLAMA_URL)
                 self.send(fetch_ollama_models(raw_url))
             elif self.path == "/api/model-config":
+                if not self.require_role(sess, "dm"):
+                    return
                 self.send(update_model_config(data))
             elif self.path == "/api/dm/upload":
                 if not self.require_role(sess, "dm"):

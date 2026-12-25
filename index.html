@@ -373,8 +373,8 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 </form>
 </div>
 </details>
-<div class="nav-sep"></div>
-<a id="model-link" class="nav-item" href="#model">
+<div id="nav-model-sep" class="nav-sep" hidden></div>
+<a id="model-link" class="nav-item" href="#model" hidden>
 <span class="nav-item-stack">
 <span data-i18n="navModel">AI model</span>
 <small id="model-badge" class="nav-item-sub">—</small>
@@ -981,6 +981,8 @@ function renderRoleChrome() {
     }
   }
   el('dm-link').hidden = !dm;
+  el('nav-model-sep').hidden = !dm;
+  el('model-link').hidden = !dm;
   el('add-toggle').hidden = dm;
   if (dm) el('new-character').hidden = true;
   el('general-link').textContent = dict.navChatbot;
@@ -1768,7 +1770,7 @@ function renderDmConsole(forceForm = false) {
 function renderRoute(force = false) {
   const view = routeView();
   const character = active();
-  if (view === 'dm' && !isDm()) {
+  if ((view === 'dm' || view === 'model') && !isDm()) {
     location.hash = '#questions';
     return;
   }
