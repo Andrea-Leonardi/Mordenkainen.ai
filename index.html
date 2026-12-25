@@ -1337,7 +1337,11 @@ function makeSheetControl(key, opts = {}) {
   const isNum = typeof meta?.default === 'number';
   const node = document.createElement(opts.multiline ? 'textarea' : 'input');
   node.className = 'sheet-field' + (opts.center ? ' is-center' : '') + (opts.bold ? ' is-bold' : '');
-  if (!opts.multiline) node.type = isNum ? 'number' : 'text';
+  if (!opts.multiline) {
+    node.type = isNum ? 'number' : 'text';
+    node.enterKeyHint = 'done';
+    if (isNum && opts.min !== undefined && opts.min >= 0) node.inputMode = 'numeric';
+  }
   if (isNum) node.step = '1';
   if (opts.min !== undefined) node.min = String(opts.min);
   if (opts.max !== undefined) node.max = String(opts.max);
@@ -1346,6 +1350,12 @@ function makeSheetControl(key, opts = {}) {
   node.setAttribute('aria-label', fieldLabel(key));
   if (opts.placeholder) node.placeholder = opts.placeholder;
   markFieldDirty(node, key);
+  node.addEventListener('keydown', event => {
+    if ((!opts.multiline && event.key === 'Enter') || event.key === 'Escape') {
+      event.preventDefault();
+      node.blur();
+    }
+  });
   node.addEventListener('input', () => {
     if (isNum) {
       const raw = node.value.trim();
@@ -1597,10 +1607,17 @@ function renderSheetOverlay(page) {
 
         const inp = document.createElement('input');
         inp.type = 'text';
+        inp.enterKeyHint = 'done';
         inp.className = 'sheet-field';
         placeBox(inp, x - 31, top, x + 123, top + 13.5, 9);
         inp.value = entry.name ? (entry.name + (entry.ritual ? ' (R)' : '')) : '';
         if (i === 0 || (i > 0 && spellGrid[lvl][i - 1].name)) inp.placeholder = dict.sheetSpellPlaceholder;
+        inp.addEventListener('keydown', event => {
+          if (event.key === 'Enter' || event.key === 'Escape') {
+            event.preventDefault();
+            inp.blur();
+          }
+        });
         inp.addEventListener('input', () => {
           const raw = inp.value;
           entry.ritual = /\(r\)\s*$/i.test(raw);
