@@ -304,6 +304,14 @@ def resolve_manual_name(manual):
     return None
 
 
+TABLE_SQL = "(lower(body) LIKE '%<table%' OR lower(body) LIKE '%<td%')"
+TABLE_INTENT_WORDS = {
+    "costa", "costo", "costi", "prezzo", "prezzi", "vale", "valore", "peso", "pesa",
+    "danno", "danni", "tabella", "tabelle", "proprieta", "proprietà", "gittata",
+    "cost", "costs", "price", "prices", "weight", "damage", "table", "tables", "range", "properties",
+}
+
+
 def retrieve(question, manual=None, limit=6, only_tables=False):
     words = re.findall(r"[^\W\d_]+", question.lower())
     words = [word for word in words if word not in STOP and len(word) > 1][:24]
@@ -323,31 +331,55 @@ def retrieve(question, manual=None, limit=6, only_tables=False):
         extra_filters += " AND source = ?"
         extra_params.append(manual_name)
     if only_tables:
-        extra_filters += " AND lower(body) LIKE '%<table%'"
+        extra_filters += f" AND {TABLE_SQL}"
+
+    wants_table = only_tables or any(word in TABLE_INTENT_WORDS for word in words)
+    entity_words = [word for word in words if word not in TABLE_INTENT_WORDS and len(word) > 2]
+
     with database() as db:
         rows = []
         seen_rowids = set()
+
+        def add_rows(fetched):
+            for row in fetched:
+                if row["rowid"] not in seen_rowids:
+                    rows.append(row)
+                    seen_rowids.add(row["rowid"])
+
+        # 1. When asking for prices/stats/tables, search the item/entity directly inside table chunks first
+        #    (handles multi-chunk tables where the header 'Costo' is in chunk 1 and the item is in chunk 2).
+        if wants_table and entity_words:
+            ent_and, ent_or = fts_queries_for_words(entity_words)
+            ent_query = ent_and or ent_or
+            table_filter = f" AND {TABLE_SQL}" + (" AND source = ?" if manual_name else "")
+            table_params = [ent_query] + ([manual_name] if manual_name else [])
+            add_rows(db.execute(f"""
+                SELECT rowid, source, page, body, 1 AS title_rank
+                FROM passages WHERE passages MATCH ?{table_filter}
+                ORDER BY CASE WHEN lower(body) LIKE '% mo</td>%' OR lower(body) LIKE '% ma</td>%'
+                                OR lower(body) LIKE '% mr</td>%' OR lower(body) LIKE '% mp</td>%'
+                                OR lower(body) LIKE '% gp</td>%' OR lower(body) LIKE '% sp</td>%'
+                                OR lower(body) LIKE '% cp</td>%' OR lower(body) LIKE '%<td>1d%'
+                         THEN 0 ELSE 1 END, bm25(passages)
+                LIMIT 8
+            """, table_params).fetchall())
+
         if and_query:
-            and_rows = db.execute(f"""
+            add_rows(db.execute(f"""
                 SELECT rowid, source, page, body,
                        CASE WHEN {looks_like_title} THEN 0 ELSE 1 END AS title_rank
                 FROM passages WHERE passages MATCH ?{extra_filters}
-                ORDER BY CASE WHEN lower(body) LIKE '%<table%' THEN 0 ELSE 1 END, title_rank, bm25(passages)
+                ORDER BY CASE WHEN {TABLE_SQL} THEN 0 ELSE 1 END, title_rank, bm25(passages)
                 LIMIT 16
-            """, (*[title + " %" for title in titles], and_query, *extra_params)).fetchall()
-            for row in and_rows:
-                rows.append(row)
-                seen_rowids.add(row["rowid"])
-        or_rows = db.execute(f"""
+            """, (*[title + " %" for title in titles], and_query, *extra_params)).fetchall())
+
+        add_rows(db.execute(f"""
             SELECT rowid, source, page, body,
                    CASE WHEN {looks_like_title} THEN 0 ELSE 1 END AS title_rank
             FROM passages WHERE passages MATCH ?{extra_filters}
             ORDER BY title_rank, bm25(passages)
             LIMIT 24
-        """, (*[title + " %" for title in titles], or_query, *extra_params)).fetchall()
-        for row in or_rows:
-            if row["rowid"] not in seen_rowids:
-                rows.append(row)
+        """, (*[title + " %" for title in titles], or_query, *extra_params)).fetchall())
         found = []
         if not only_tables:
             plain = " " + normalize_spell_name(question) + " "
