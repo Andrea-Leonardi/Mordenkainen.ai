@@ -157,10 +157,7 @@ main { width: 100%; max-width: 103rem; margin-inline: auto; padding: clamp(.9rem
 .evidence { border-top: 1px solid var(--line); margin-top: .6rem; color: var(--muted); font-size: .88rem }
 .evidence pre { background: #161720; padding: .65rem; border-radius: .35rem }
 summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
-.groups details { padding: .3rem .7rem; border: 1px solid var(--line); border-radius: .45rem; margin: .55rem 0 }
-dl { display: grid; grid-template-columns: minmax(7rem,1fr) minmax(0,1.7fr); gap: .5rem .75rem; margin: .42rem 0 .8rem }
-dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere }
-.buttons,.group-actions,.sheet-toolbar { display: flex; flex-wrap: wrap; gap: .46rem; margin: .55rem 0 }
+.buttons,.sheet-toolbar { display: flex; flex-wrap: wrap; gap: .46rem; margin: .55rem 0 }
 .sheet-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin: .35rem 0 .55rem }
 .sheet-toolbar-row .sheet-toolbar { margin: 0 }
 .sheet-edit-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem }
@@ -582,10 +579,6 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 <div class="sheet-overlay" id="sheet-overlay" hidden></div>
 </div>
 </section>
-<details class="panel field-editor" id="field-editor">
-<summary data-i18n="editFields">Edit fields</summary>
-<div id="groups" class="groups"></div>
-</details>
 </div>
 <section id="sheet-chat-panel" class="panel chat">
 <div class="sheet-chat-title"><h2 data-i18n="sheetChat">Sheet chat</h2><div class="buttons" style="margin:0"><button type="button" class="secondary" id="long-rest" data-i18n="longRest">Long rest</button><button type="button" class="secondary" id="reset-chat" data-i18n="newChat">New chat</button></div></div>
@@ -783,13 +776,6 @@ const I18N = {
     languageLabel: 'Lingua',
   },
 };
-const IT_GROUPS = {
-  'Identity': 'Identità', 'Combat': 'Combattimento',
-  'Ability scores and saving throws': 'Caratteristiche e tiri salvezza',
-  'Skills': 'Abilità', 'Equipment and proficiencies': 'Equipaggiamento e competenze',
-  'Spells': 'Incantesimi', 'Spell slots': 'Slot incantesimo',
-  'Features and backstory': 'Privilegi e storia',
-};
 const IT_FIELDS = {
   name: 'Nome personaggio', player: 'Giocatore', class_name: 'Classe', subclass: 'Sottoclasse',
   level: 'Livello', ancestry: 'Razza / specie', background: 'Background', alignment: 'Allineamento',
@@ -834,9 +820,8 @@ let lang = localStorage.getItem('mordenkainen-lang') || (navigator.language?.toL
 if (!I18N[lang]) lang = 'en';
 const t = () => I18N[lang];
 const fieldLabel = key => (lang === 'it' && IT_FIELDS[key]) ? IT_FIELDS[key] : (state?.fields?.[key]?.label || key);
-const groupLabel = group => (lang === 'it' && IT_GROUPS[group]) ? IT_GROUPS[group] : group;
 let authToken = sessionStorage.getItem('mordenkainen-token') || '';
-let state, pending, editing, turns = [], generalTurns = [], busy = false, renderedId, polling = false;
+let state, pending, turns = [], generalTurns = [], busy = false, renderedId, polling = false;
 let notesQuery = '', lastCharId = Number(localStorage.getItem('mordenkainen-last-char')) || null;
 const dirtySessionIds = new Set();
 let sheetObject, requestedImage, imageReady;
@@ -864,7 +849,6 @@ const SHEET_SPELL_POS = [
   [442, 135, 174, 10], [442, 305, 343, 10], [442, 475, 513, 7], [442, 615, 654, 7],
 ];
 let draftMode = 'local', cachedModels = {local: [], remote: []};
-const groupNames = new Map();
 const routeCharId = () => Number(location.hash.match(/^#character-(\d+)$/)?.[1]) || null;
 const routeView = () => {
   if (location.hash === '#notes') return 'notes';
@@ -903,7 +887,6 @@ function applyLanguage() {
         updateSheetEditControls();
         displaySheet(character);
       }
-      if (!editing) renderGroups(character);
     }
     if (pending) showProposal(pending);
   }
@@ -953,7 +936,6 @@ function signOut(clearHash = true) {
   authToken = '';
   state = undefined;
   pending = undefined;
-  editing = undefined;
   dirtySessionIds.clear();
   notesQuery = '';
   if (el('notes-search')) el('notes-search').value = '';
@@ -1052,7 +1034,6 @@ function renderRoleChrome() {
   el('sheet-chat-panel').hidden = dm;
   if (dm && sheetEditMode) resetSheetEditState();
   el('character-layout').style.gridTemplateColumns = dm ? 'minmax(0, 1fr)' : '';
-  el('field-editor').querySelector('summary').textContent = dm ? dict.viewFields : dict.editFields;
   updateSheetEditControls();
 }
 function renderMenu() {
@@ -1552,7 +1533,6 @@ async function saveDirectSheet() {
     clearProposal();
     showSheetHeader(updated.fields);
     renderMenu();
-    if (!editing) renderGroups(updated);
     renderSheetOverlay(sheetPage);
     updateSheetEditControls();
     const changeLines = Object.entries(res.changes || {}).map(([field, ch]) => formatChange(fieldLabel(field), ch));
@@ -1628,80 +1608,6 @@ function displaySheet(character) {
   }).finally(() => {
     if (requestedImage === key) requestedImage = undefined;
   });
-}
-function groupEntries() {
-  if (!groupNames.size) {
-    for (const [key, meta] of Object.entries(state.fields)) {
-      if (!groupNames.has(meta.group)) groupNames.set(meta.group, []);
-      groupNames.get(meta.group).push([key, meta]);
-    }
-  }
-  return groupNames;
-}
-function renderGroups(character) {
-  const open = new Set([...el('groups').querySelectorAll('details[open]')].map(node => node.dataset.group));
-  const sections = [];
-  for (const [group, entries] of groupEntries()) {
-    const displayGroup = groupLabel(group);
-    const details = make('details');
-    details.dataset.group = group;
-    details.open = open.has(group) || (!open.size && group === 'Combat');
-    details.append(make('summary', displayGroup));
-    const list = make('dl');
-    for (const [key] of entries) {
-      const value = character.fields[key];
-      list.append(make('dt', fieldLabel(key)), make('dd', value === '' ? '—' : value));
-    }
-    details.append(list);
-    if (!isDm()) {
-      const edit = make('button', t().editGroup(displayGroup), 'secondary');
-      edit.type = 'button';
-      edit.onclick = () => openEditor(character, group, entries, details);
-      details.append(edit);
-    }
-    sections.push(details);
-  }
-  el('groups').replaceChildren(...sections);
-}
-function openEditor(character, group, entries, detail) {
-  editing = {id: character.id, version: character.version};
-  const form = make('form', undefined, 'fields-form');
-  const controls = {};
-  for (const [key, meta] of entries) {
-    const numeric = typeof meta.default === 'number';
-    const input = make(numeric || key === 'name' ? 'input' : 'textarea');
-    if (numeric) { input.type = 'number'; input.step = '1'; input.required = true; }
-    else if (key !== 'name') input.rows = 2;
-    input.value = character.fields[key];
-    input.id = 'edit-' + key;
-    const label = make('label', fieldLabel(key));
-    label.htmlFor = input.id;
-    form.append(label, input);
-    controls[key] = input;
-  }
-  const save = make('button', t().reviewChanges);
-  const cancel = make('button', t().close, 'secondary');
-  cancel.type = 'button';
-  cancel.onclick = () => { editing = undefined; renderGroups(active()); };
-  const actions = make('div', undefined, 'group-actions');
-  actions.append(save, cancel);
-  form.append(actions);
-  detail.replaceChildren(make('summary', groupLabel(group)), form);
-  form.onsubmit = event => {
-    event.preventDefault();
-    run(async () => {
-      const fields = {};
-      for (const [key, meta] of entries) {
-        const value = typeof meta.default === 'number' ? controls[key].valueAsNumber : controls[key].value.trim();
-        if (value !== character.fields[key]) fields[key] = value;
-      }
-      if (!Object.keys(fields).length) return;
-      const proposal = await api('edit', {character_id: editing.id, version: editing.version, fields, lang});
-      if (routeCharId() !== character.id) return;
-      showProposal(proposal);
-      el('preview').scrollIntoView({block: 'nearest'});
-    }, t().checkingChanges);
-  };
 }
 function normSearch(text) {
   return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -1906,11 +1812,8 @@ function renderRoute(force = false) {
     return;
   }
   if (force || renderedId !== character?.id) {
-    editing = undefined;
     resetSheetEditState();
     resetChat();
-    el('groups').replaceChildren();
-    el('field-editor').open = false;
     el('sheet-stage').hidden = true;
     requestedImage = undefined;
     imageReady = undefined;
@@ -1938,8 +1841,6 @@ function renderRoute(force = false) {
     showSheetHeader(character.fields);
     el("sheet-panel").hidden = !state.template_available;
     if (state.template_available) displaySheet(character);
-    if (!editing) renderGroups(character);
-    if (!state.template_available || isDm()) el("field-editor").open = true;
   }
 }
 function renderModelBadge() {
@@ -2043,7 +1944,6 @@ async function refresh(force = false) {
       sheetDraft = JSON.parse(JSON.stringify(fresh.fields));
       sheetDraftVersion = fresh.version;
       showSheetHeader(fresh.fields);
-      if (!editing) renderGroups(fresh);
       renderSheetOverlay(sheetPage);
       updateSheetEditControls();
     }
@@ -2377,7 +2277,6 @@ el('save').onclick = () => run(async () => {
   const proposal = pending;
   if (!proposal || proposal.after.id !== routeCharId()) return;
   await api('save', {after: proposal.after, token: proposal.token});
-  editing = undefined;
   clearProposal();
   const summary = Object.entries(proposal.changes).map(([field, change]) =>
     formatChange(fieldLabel(field), change)
