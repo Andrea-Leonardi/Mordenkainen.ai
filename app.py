@@ -19,7 +19,7 @@ from pathlib import Path
 from spell_index import normalize as normalize_spell_name, spell_sections
 
 from character_fields import ABILITY_FIELDS, CORE, FIELDS, SLOT_LIMITS
-from sheet_renderer import render_page
+from sheet_renderer import render_page, render_template_page
 from settings import load_env
 
 ROOT = Path(__file__).resolve().parent
@@ -1628,7 +1628,7 @@ def character_context(character, question):
         "name", "class_name", "subclass", "level", "ancestry",
         "armor_class", "hp", "max_hp", "temp_hp",
     )
-    always_useful = ("attacks", "cantrips", "prepared_spells", "known_spells", "rituals", "features", "feats")
+    always_useful = ("attacks", "equipment", "cantrips", "prepared_spells", "known_spells", "rituals", "features", "feats")
     wants_spells_or_combat = bool(re.search(
         r"\b(?:spell\w*|magic\w*|cantrip\w*|slot\w*|ritual\w*|grimoir\w*|attack\w*|combat\w*|fight\w*|"
         r"against|use|cast\w*|tactic\w*|monster\w*|enem\w*|damage|defen\w*|best|recommend\w*|"
@@ -1676,6 +1676,13 @@ def character_context(character, question):
             slot_summary.append(f"Level {lvl}: {rem}/{total} available")
     if slot_summary:
         result["Available spell slots"] = ", ".join(slot_summary)
+    coins = [
+        f"{fields[k]} {abbr}"
+        for k, abbr in (("platinum", "pp"), ("gold", "gp"), ("electrum", "ep"), ("silver", "sp"), ("copper", "cp"))
+        if fields.get(k, 0) > 0
+    ]
+    if coins:
+        result["Currency"] = ", ".join(coins)
     return result
 
 
@@ -2220,6 +2227,78 @@ def validate_character(fields):
             raise ValueError(f"{FIELDS[used]['label']}: slots used exceed slots available.")
 
 
+def save_character_direct(data, campaign_id=None):
+    lang = detect_lang(data)
+    character = selected_character(data.get("character_id"), campaign_id=campaign_id)
+    if data.get("version") != character["version"]:
+        raise ValueError(
+            "La scheda è stata modificata altrove. Ricaricala prima di salvare."
+            if lang == "it" else "The sheet changed. Reload it before saving again."
+        )
+    incoming = data.get("fields")
+    if not isinstance(incoming, dict) or len(incoming) > len(FIELDS):
+        raise ValueError("Invalid fields.")
+    original = character["fields"]
+    fields = original.copy()
+    for key, value in incoming.items():
+        if key not in FIELDS:
+            raise ValueError(f"Unknown field: {key}")
+        meta = FIELDS[key]
+        if isinstance(meta["default"], str):
+            fields[key] = str(value).strip() if value is not None else ""
+        else:
+            if isinstance(value, bool):
+                raise ValueError(f"Invalid number for {meta['label']}.")
+            if isinstance(value, str):
+                s = value.strip()
+                if s == "":
+                    value = 0
+                else:
+                    try:
+                        value = int(s)
+                    except ValueError as error:
+                        raise ValueError(f"Invalid number for {meta['label']}.") from error
+            elif isinstance(value, float) and value.is_integer():
+                value = int(value)
+            fields[key] = value
+    if type(fields["hp"]) is int and type(fields["max_hp"]) is int and fields["hp"] > fields["max_hp"]:
+        if "max_hp" in incoming and "hp" not in incoming:
+            fields["hp"] = fields["max_hp"]
+    validate_character(fields)
+    changes = {
+        key: {"before": original[key], "after": value}
+        for key, value in fields.items()
+        if original[key] != value
+    }
+    if not changes:
+        return {"saved": True, "character": character, "changes": {}}
+    profile = json.dumps({key: fields[key] for key in FIELDS if key not in CORE}, ensure_ascii=False)
+    try:
+        with database() as db:
+            if campaign_id is not None:
+                updated = db.execute("""
+                    UPDATE characters SET name=?, level=?, constitution=?, hp=?, max_hp=?, temp_hp=?,
+                    profile=?, version=version+1 WHERE id=? AND campaign_id=? AND version=?
+                """, [*(fields[key] for key in CORE), profile, character["id"], campaign_id, character["version"]])
+            else:
+                updated = db.execute("""
+                    UPDATE characters SET name=?, level=?, constitution=?, hp=?, max_hp=?, temp_hp=?,
+                    profile=?, version=version+1 WHERE id=? AND version=?
+                """, [*(fields[key] for key in CORE), profile, character["id"], character["version"]])
+            if updated.rowcount != 1:
+                raise ValueError(
+                    "La scheda è stata modificata altrove. Ricaricala e riprova."
+                    if lang == "it" else "The sheet changed. Reopen it and try again."
+                )
+    except sqlite3.IntegrityError as error:
+        raise ValueError(
+            "Esiste già un personaggio con questo nome in questa campagna."
+            if lang == "it" else "A character already has this name in this campaign."
+        ) from error
+    refreshed = selected_character(character["id"], campaign_id=campaign_id)
+    return {"saved": True, "character": refreshed, "changes": changes}
+
+
 def save_character(data, campaign_id=None):
     after = data["after"]
     token = data.get("token")
@@ -2306,6 +2385,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send((ROOT / "index.html").read_bytes(), content_type="text/html; charset=utf-8")
         elif self.path == "/api/campaigns":
             self.send({"campaigns": list_campaigns_public()})
+        elif (match := re.fullmatch(r"/api/sheet-template/(\d+)", self.path)):
+            sess = self.session()
+            if not sess:
+                return
+            try:
+                number = int(match.group(1))
+                if not SHEET_TEMPLATE.is_file() or not 1 <= number <= 3:
+                    raise ValueError("Sheet page unavailable.")
+                picture = render_template_page(SHEET_TEMPLATE, number)
+                self.send(picture, content_type="image/png")
+            except (ValueError, OSError) as error:
+                self.send({"error": str(error)}, 400)
         elif (match := re.fullmatch(r"/api/sheet-page/(\d+)/(\d+)", self.path)):
             sess = self.session()
             if not sess:
@@ -2423,6 +2514,10 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 save_character(data, campaign_id=campaign_id)
                 self.send({"saved": True})
+            elif self.path == "/api/character/save-direct":
+                if not self.require_role(sess, "player"):
+                    return
+                self.send(save_character_direct(data, campaign_id=campaign_id))
             elif self.path == "/api/sessions":
                 self.send(create_session(campaign_id, data), 201)
             elif self.path == "/api/sessions/save":

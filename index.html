@@ -85,8 +85,64 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 dl { display: grid; grid-template-columns: minmax(7rem,1fr) minmax(0,1.7fr); gap: .5rem .75rem; margin: .42rem 0 .8rem }
 dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere }
 .buttons,.group-actions,.sheet-toolbar { display: flex; flex-wrap: wrap; gap: .46rem; margin: .55rem 0 }
+.sheet-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin: .35rem 0 .55rem }
+.sheet-toolbar-row .sheet-toolbar { margin: 0 }
+.sheet-edit-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem }
+.sheet-edit-controls button { padding: .42rem .72rem; font-size: .86rem }
+.dirty-badge { font-size: .78rem; font-weight: 700; padding: .22rem .55rem; border-radius: .4rem; background: #332a18; color: var(--gold); border: 1px solid #665128 }
+.dirty-badge.saved { background: #193022; color: #9be5b4; border-color: #2f6b47 }
+.sheet-edit-hint { font-size: .8rem; color: var(--muted); margin: 0 0 .45rem }
 .sheet-toolbar button[aria-pressed=false] { background: transparent; border-color: var(--line); color: var(--muted) }
+.sheet-stage { position: relative; width: 100%; container-type: inline-size; background: white; border-radius: .24rem; overflow: hidden }
 .sheet-image { display: block; width: 100%; height: auto; background: white; border-radius: .24rem }
+.sheet-overlay { position: absolute; inset: 0; pointer-events: auto }
+.sheet-field {
+  position: absolute; margin: 0; padding: .1cqw .32cqw; min-height: 0; resize: none;
+  border: 1px solid rgba(160, 120, 45, .38); border-radius: 2px;
+  background: rgba(239, 199, 131, .16); color: #141820;
+  font-family: system-ui, -apple-system, sans-serif; line-height: 1.15;
+  overflow: auto; scrollbar-width: thin;
+}
+.sheet-field:hover { background: rgba(239, 199, 131, .28); border-color: rgba(160, 110, 20, .7) }
+.sheet-field:focus {
+  background: rgba(255, 253, 242, .97); border-color: #6d4cd6;
+  box-shadow: 0 0 0 2px rgba(109, 76, 214, .35); outline: none; z-index: 6;
+}
+.sheet-field.is-dirty { border-color: #b47b16; background: rgba(239, 199, 131, .3) }
+.sheet-field.is-center { text-align: center }
+.sheet-field.is-bold { font-weight: 700 }
+.sheet-field::placeholder { color: rgba(80, 72, 56, .52); font-weight: 400 }
+.sheet-field[type=number]::-webkit-outer-spin-button,
+.sheet-field[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0 }
+.sheet-field[type=number] { -moz-appearance: textfield }
+.sheet-computed {
+  position: absolute; display: flex; align-items: center; justify-content: center;
+  color: #141820; font-family: system-ui, -apple-system, sans-serif; font-weight: 700;
+  pointer-events: none; user-select: none; line-height: 1;
+}
+.sheet-dot {
+  position: absolute; transform: translate(-50%, -50%);
+  width: 1.55cqw; height: 1.55cqw; min-width: 10px; min-height: 10px;
+  padding: 0; margin: 0; border-radius: 50%;
+  border: 1.5px solid rgba(25, 28, 36, .62); background: rgba(255, 255, 255, .82);
+  cursor: pointer; z-index: 4;
+}
+.sheet-dot:hover { border-color: #6d4cd6; background: rgba(194, 178, 243, .45); filter: none }
+.sheet-dot[aria-pressed=true] { background: #141820; border-color: #141820 }
+.sheet-dot[aria-pressed=true]:hover { background: #383e4e }
+.sheet-inline {
+  position: absolute; display: flex; align-items: stretch; gap: .3cqw;
+}
+.sheet-inline .sheet-field { position: static; width: auto; height: 100% }
+.sheet-stack {
+  position: absolute; display: flex; flex-direction: column; gap: .35cqw; overflow: hidden;
+}
+.sheet-sub { display: flex; flex-direction: column; min-height: 0 }
+.sheet-sub-label {
+  font-size: 1.05cqw; line-height: 1.05; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .04em; color: #5b4c2d; margin: 0 0 .12cqw; user-select: none;
+}
+.sheet-sub .sheet-field { position: static; width: 100%; flex: 1; min-height: 0 }
 .sheet-panel { padding: .7rem }
 .preview, pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere }
 .preview { border-left: 3px solid var(--gold); background: #25232a; padding: .55rem .75rem; margin-top: .7rem }
@@ -366,9 +422,21 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 <div class="character-layout" id="character-layout">
 <div>
 <section id="sheet-panel" class="panel sheet-panel" aria-label="Character sheet">
+<div class="sheet-toolbar-row">
 <div class="sheet-toolbar" id="sheet-pages" aria-label="Sheet pages"></div>
+<div class="sheet-edit-controls" id="sheet-edit-controls" hidden>
+<span id="sheet-dirty-badge" class="dirty-badge" hidden></span>
+<button type="button" id="sheet-edit-toggle" class="secondary" data-i18n="editOnSheet">Edit on sheet</button>
+<button type="button" id="sheet-direct-save" hidden data-i18n="saveSheet">Save changes</button>
+<button type="button" id="sheet-direct-cancel" class="secondary" hidden data-i18n="exitEdit">Done</button>
+</div>
+</div>
+<p class="sheet-edit-hint" id="sheet-edit-hint" hidden data-i18n="editHint">Edit fields directly on the sheet, then click Save (or Ctrl+S).</p>
 <p class="meta" id="sheet-loading" role="status" data-i18n="loadingSheet">Loading the sheet…</p>
-<img class="sheet-image" id="live-sheet" alt="D&amp;D character sheet" width="594" height="783" hidden>
+<div class="sheet-stage" id="sheet-stage" hidden>
+<img class="sheet-image" id="live-sheet" alt="D&amp;D character sheet" width="594" height="783">
+<div class="sheet-overlay" id="sheet-overlay" hidden></div>
+</div>
 </section>
 <details class="panel field-editor" id="field-editor">
 <summary data-i18n="editFields">Edit fields</summary>
@@ -452,6 +520,18 @@ const I18N = {
     dmReadOnlyBadge: 'Master view · Read-only', viewFields: 'Sheet fields',
     passivePercShort: 'PP', confirmDeleteDoc: name => `Delete "${name}"?`,
     sessionHeading: (n, title) => `Session ${n} · ${title}`,
+    editOnSheet: 'Edit on sheet', saveSheet: 'Save changes', exitEdit: 'Done', discardChanges: 'Discard',
+    savingSheet: 'Saving sheet…', sheetSaved: 'Saved ✓',
+    unsavedCount: n => n === 1 ? '1 unsaved change' : `${n} unsaved changes`,
+    manualSavedPrefix: 'Saved from sheet:\n',
+    editHint: 'Click any highlighted box to edit directly from keyboard. Press Save (or Ctrl+S) to record changes.',
+    sheetClassPlaceholder: 'Class', sheetLevelPlaceholder: 'Lv', sheetSubclassPlaceholder: 'Subclass',
+    sheetSpellPlaceholder: 'Add spell…',
+    toggleSaveProf: name => `Saving throw proficiency: ${name}`,
+    toggleSkillProf: name => `Skill proficiency: ${name}`,
+    togglePrepared: 'Prepared spell',
+    deathSuccessLabel: n => `Death save success ${n}`,
+    deathFailureLabel: n => `Death save failure ${n}`,
   },
   it: {
     pinLabel: 'PIN della campagna', signIn: 'Entra',
@@ -505,6 +585,18 @@ const I18N = {
     dmReadOnlyBadge: 'Vista Master · Sola lettura', viewFields: 'Campi della scheda',
     passivePercShort: 'PP', confirmDeleteDoc: name => `Eliminare "${name}"?`,
     sessionHeading: (n, title) => `Sessione ${n} · ${title}`,
+    editOnSheet: 'Modifica su scheda', saveSheet: 'Salva modifiche', exitEdit: 'Fine modifica', discardChanges: 'Annulla',
+    savingSheet: 'Salvo la scheda…', sheetSaved: 'Salvato ✓',
+    unsavedCount: n => n === 1 ? '1 modifica non salvata' : `${n} modifiche non salvate`,
+    manualSavedPrefix: 'Salvato dalla scheda:\n',
+    editHint: 'Clicca su qualsiasi campo evidenziato per scrivere da tastiera. Premi Salva (o Ctrl+S) per registrare le modifiche.',
+    sheetClassPlaceholder: 'Classe', sheetLevelPlaceholder: 'Lv', sheetSubclassPlaceholder: 'Sottoclasse',
+    sheetSpellPlaceholder: 'Aggiungi incantesimo…',
+    toggleSaveProf: name => `Competenza tiro salvezza: ${name}`,
+    toggleSkillProf: name => `Competenza abilità: ${name}`,
+    togglePrepared: 'Incantesimo preparato',
+    deathSuccessLabel: n => `Successo contro morte ${n}`,
+    deathFailureLabel: n => `Fallimento contro morte ${n}`,
   },
 };
 const IT_GROUPS = {
@@ -563,6 +655,28 @@ let authToken = sessionStorage.getItem('mordenkainen-token') || '';
 let state, pending, editing, turns = [], generalTurns = [], busy = false, renderedId, editingSessionId = null;
 let sheetObject, requestedImage, imageReady;
 let sheetPage = 1;
+let sheetEditMode = false, sheetDraft = null, sheetBase = null, sheetDraftCharId = null, sheetDraftVersion = null, sheetSavedFlash = false;
+const templateObjects = {};
+const SHEET_W = 594, SHEET_H = 783;
+const SHEET_ABILITIES = ['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'];
+const SHEET_ABILITY_NAMES = ['Strength', 'Dexterity', 'Constitution', 'Intelligence', 'Wisdom', 'Charisma'];
+const SHEET_ABILITY_NAMES_IT = ['Forza', 'Destrezza', 'Costituzione', 'Intelligenza', 'Saggezza', 'Carisma'];
+const SHEET_SKILLS = [
+  ['acrobatics', 'Acrobatics', 'Acrobazia'], ['animal_handling', 'Animal Handling', 'Addestrare Animali'],
+  ['arcana', 'Arcana', 'Arcano'], ['athletics', 'Athletics', 'Atletica'],
+  ['stealth', 'Stealth', 'Furtività'], ['investigation', 'Investigation', 'Indagare'],
+  ['deception', 'Deception', 'Inganno'], ['intimidation', 'Intimidation', 'Intimidire'],
+  ['performance', 'Performance', 'Intrattenere'], ['insight', 'Insight', 'Intuizione'],
+  ['medicine', 'Medicine', 'Medicina'], ['nature', 'Nature', 'Natura'],
+  ['perception', 'Perception', 'Percezione'], ['persuasion', 'Persuasion', 'Persuasione'],
+  ['sleight_of_hand', 'Sleight of Hand', 'Rapidità di Mano'], ['religion', 'Religion', 'Religione'],
+  ['survival', 'Survival', 'Sopravvivenza'], ['history', 'History', 'Storia'],
+];
+const SHEET_SPELL_POS = [
+  [65, 305, 351, 12], [65, 533, 564, 13],
+  [254, 135, 174, 13], [254, 361, 399, 13], [254, 587, 626, 9],
+  [442, 135, 174, 10], [442, 305, 343, 10], [442, 475, 513, 7], [442, 615, 654, 7],
+];
 let draftMode = 'local', cachedModels = {local: [], remote: []};
 const groupNames = new Map();
 const routeCharId = () => Number(location.hash.match(/^#character-(\d+)$/)?.[1]) || null;
@@ -598,7 +712,10 @@ function applyLanguage() {
     const character = active();
     if (character) {
       showSheetHeader(character.fields);
-      if (state.template_available) displaySheet(character);
+      if (state.template_available) {
+        updateSheetEditControls();
+        displaySheet(character);
+      }
       if (!editing) renderGroups(character);
     }
     if (pending) showProposal(pending);
@@ -651,6 +768,7 @@ function signOut(clearHash = true) {
   pending = undefined;
   editing = undefined;
   editingSessionId = null;
+  resetSheetEditState();
   generalTurns = [];
   turns = [];
   renderedId = undefined;
@@ -719,8 +837,10 @@ function renderRoleChrome() {
   el('dm-chat-hint').hidden = !dm;
   el('sheet-readonly-badge').hidden = !dm;
   el('sheet-chat-panel').hidden = dm;
+  if (dm && sheetEditMode) resetSheetEditState();
   el('character-layout').style.gridTemplateColumns = dm ? 'minmax(0, 1fr)' : '';
   el('field-editor').querySelector('summary').textContent = dm ? dict.viewFields : dict.editFields;
+  updateSheetEditControls();
 }
 function renderMenu() {
   const view = routeView();
@@ -736,6 +856,495 @@ function showSheetHeader(f) {
   el('character-name').textContent = f.name;
   el('character-class').textContent = [f.class_name, t().level + ' ' + f.level, f.subclass, f.ancestry].filter(Boolean).join(' · ');
 }
+function signedNum(v) {
+  const n = Number(v) || 0;
+  return n >= 0 ? '+' + n : String(n);
+}
+function abilityMod(score) {
+  const n = Number(score);
+  return Math.floor(((Number.isFinite(n) ? n : 10) - 10) / 2);
+}
+function hasProfToken(raw, enName, itName) {
+  const low = String(raw || '').toLowerCase();
+  return low.includes(enName.toLowerCase()) || (itName && low.includes(itName.toLowerCase()));
+}
+function toggleProfToken(raw, enName, itName, enabled) {
+  const parts = String(raw || '').split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+  const enLow = enName.toLowerCase(), itLow = (itName || '').toLowerCase();
+  const filtered = parts.filter(p => {
+    const low = p.toLowerCase();
+    return low !== enLow && (!itLow || low !== itLow);
+  });
+  if (enabled) filtered.push(lang === 'it' && itName ? itName : enName);
+  return filtered.join(', ');
+}
+function parseSpellGrid(f) {
+  const prepared = new Set(String(f.prepared_spells || '').split(/\r?\n/).map(s => s.trim().toLowerCase()).filter(Boolean));
+  const rituals = new Set(String(f.rituals || '').split(/\r?\n/).map(s => s.trim().toLowerCase()).filter(Boolean));
+  const levels = {};
+  for (let lvl = 1; lvl <= 9; lvl++) levels[lvl] = [];
+  for (const rawLine of String(f.known_spells || '').split(/\r?\n/)) {
+    let spell = rawLine.trim();
+    if (!spell) continue;
+    let lvl = 1;
+    const m = spell.match(/^([1-9]):\s*(.+)$/);
+    if (m) { lvl = Number(m[1]); spell = m[2].trim(); }
+    const low = spell.toLowerCase();
+    levels[lvl].push({name: spell, prepared: prepared.has(low), ritual: rituals.has(low)});
+  }
+  return levels;
+}
+function syncSpellGridToDraft(grid) {
+  const known = [], prepared = [], rituals = [];
+  const prepSeen = new Set(), ritSeen = new Set();
+  for (let lvl = 1; lvl <= 9; lvl++) {
+    for (const item of grid[lvl]) {
+      let clean = String(item.name || '').trim();
+      if (!clean) continue;
+      let isRitual = Boolean(item.ritual);
+      if (/\(r\)\s*$/i.test(clean)) {
+        isRitual = true;
+        clean = clean.replace(/\s*\(r\)\s*$/i, '').trim();
+      }
+      if (!clean) continue;
+      known.push(`${lvl}: ${clean}`);
+      const low = clean.toLowerCase();
+      if (item.prepared && !prepSeen.has(low)) { prepared.push(clean); prepSeen.add(low); }
+      if (isRitual && !ritSeen.has(low)) { rituals.push(clean); ritSeen.add(low); }
+    }
+  }
+  sheetDraft.known_spells = known.join('\n');
+  sheetDraft.prepared_spells = prepared.join('\n');
+  sheetDraft.rituals = rituals.join('\n');
+}
+function resetSheetEditState() {
+  sheetEditMode = false;
+  sheetDraft = null;
+  sheetBase = null;
+  sheetDraftCharId = null;
+  sheetDraftVersion = null;
+  sheetSavedFlash = false;
+  if (el('sheet-overlay')) {
+    el('sheet-overlay').hidden = true;
+    el('sheet-overlay').replaceChildren();
+  }
+  updateSheetEditControls();
+}
+function computeSheetDiff() {
+  if (!sheetDraft || !sheetBase || !state?.fields) return {};
+  const diff = {};
+  for (const [key, meta] of Object.entries(state.fields)) {
+    const isNum = typeof meta.default === 'number';
+    const baseVal = sheetBase[key];
+    let curVal = sheetDraft[key];
+    if (isNum) {
+      if (curVal === '' || curVal === null || curVal === undefined) curVal = 0;
+      else curVal = Number(curVal);
+      if (!Number.isFinite(curVal)) curVal = baseVal;
+      else curVal = Math.trunc(curVal);
+    } else {
+      curVal = String(curVal ?? '').trim();
+    }
+    if (curVal !== baseVal) diff[key] = curVal;
+  }
+  return diff;
+}
+function updateSheetEditControls() {
+  const controls = el('sheet-edit-controls');
+  if (!controls) return;
+  const dict = t();
+  const canEdit = Boolean(state && state.template_available && !isDm() && active());
+  controls.hidden = !canEdit;
+  el('sheet-edit-hint').hidden = !(canEdit && sheetEditMode);
+  if (!canEdit) return;
+  const toggleBtn = el('sheet-edit-toggle');
+  const saveBtn = el('sheet-direct-save');
+  const cancelBtn = el('sheet-direct-cancel');
+  const badge = el('sheet-dirty-badge');
+  toggleBtn.hidden = sheetEditMode;
+  toggleBtn.textContent = '✏️ ' + dict.editOnSheet;
+  saveBtn.hidden = !sheetEditMode;
+  cancelBtn.hidden = !sheetEditMode;
+  if (!sheetEditMode) {
+    badge.hidden = true;
+    return;
+  }
+  const diffCount = Object.keys(computeSheetDiff()).length;
+  saveBtn.textContent = dict.saveSheet;
+  saveBtn.disabled = diffCount === 0;
+  saveBtn.className = diffCount === 0 ? 'secondary' : '';
+  cancelBtn.textContent = diffCount > 0 ? dict.discardChanges : dict.exitEdit;
+  if (diffCount > 0) {
+    sheetSavedFlash = false;
+    badge.hidden = false;
+    badge.className = 'dirty-badge';
+    badge.textContent = dict.unsavedCount(diffCount);
+  } else if (sheetSavedFlash) {
+    badge.hidden = false;
+    badge.className = 'dirty-badge saved';
+    badge.textContent = dict.sheetSaved;
+  } else {
+    badge.hidden = true;
+  }
+}
+function placeBox(node, x0, y0, x1, y1, ptSize) {
+  node.style.left = (x0 / SHEET_W * 100).toFixed(4) + '%';
+  node.style.top = (y0 / SHEET_H * 100).toFixed(4) + '%';
+  node.style.width = ((x1 - x0) / SHEET_W * 100).toFixed(4) + '%';
+  node.style.height = ((y1 - y0) / SHEET_H * 100).toFixed(4) + '%';
+  if (ptSize) node.style.fontSize = (ptSize / SHEET_W * 100).toFixed(3) + 'cqw';
+}
+function placeDot(node, cx, cy) {
+  node.style.left = (cx / SHEET_W * 100).toFixed(4) + '%';
+  node.style.top = (cy / SHEET_H * 100).toFixed(4) + '%';
+}
+function markFieldDirty(node, key) {
+  if (!sheetBase || !sheetDraft) return;
+  const meta = state.fields[key];
+  const isNum = typeof meta?.default === 'number';
+  const cur = isNum ? Math.trunc(Number(sheetDraft[key]) || 0) : String(sheetDraft[key] ?? '').trim();
+  node.classList.toggle('is-dirty', cur !== sheetBase[key]);
+}
+function makeSheetControl(key, opts = {}) {
+  const meta = state.fields[key];
+  const isNum = typeof meta?.default === 'number';
+  const node = document.createElement(opts.multiline ? 'textarea' : 'input');
+  node.className = 'sheet-field' + (opts.center ? ' is-center' : '') + (opts.bold ? ' is-bold' : '');
+  if (!opts.multiline) node.type = isNum ? 'number' : 'text';
+  if (isNum) node.step = '1';
+  if (opts.min !== undefined) node.min = String(opts.min);
+  if (opts.max !== undefined) node.max = String(opts.max);
+  node.value = (isNum && opts.blankZero && !sheetDraft[key]) ? '' : (sheetDraft[key] ?? '');
+  node.title = fieldLabel(key);
+  node.setAttribute('aria-label', fieldLabel(key));
+  if (opts.placeholder) node.placeholder = opts.placeholder;
+  markFieldDirty(node, key);
+  node.addEventListener('input', () => {
+    if (isNum) {
+      const raw = node.value.trim();
+      sheetDraft[key] = raw === '' ? 0 : Math.trunc(Number(raw));
+    } else {
+      sheetDraft[key] = node.value;
+    }
+    markFieldDirty(node, key);
+    if (opts.onChange) opts.onChange();
+    updateSheetEditControls();
+  });
+  return node;
+}
+function renderSheetOverlay(page) {
+  const overlay = el('sheet-overlay');
+  if (!sheetEditMode || !sheetDraft) {
+    overlay.hidden = true;
+    overlay.replaceChildren();
+    return;
+  }
+  overlay.hidden = false;
+  overlay.replaceChildren();
+  const dict = t();
+  const addField = (key, box, ptSize, opts = {}) => {
+    const node = makeSheetControl(key, opts);
+    placeBox(node, box[0], box[1], box[2], box[3], ptSize);
+    overlay.append(node);
+    return node;
+  };
+  const addStack = (box, items, ptSize = 8.5) => {
+    const wrap = make('div', undefined, 'sheet-stack');
+    placeBox(wrap, box[0], box[1], box[2], box[3]);
+    for (const item of items) {
+      const sub = make('div', undefined, 'sheet-sub');
+      sub.style.flex = String(item.flex || 1);
+      const lbl = make('span', fieldLabel(item.key), 'sheet-sub-label');
+      const ctrl = makeSheetControl(item.key, {multiline: true});
+      ctrl.style.fontSize = (ptSize / SHEET_W * 100).toFixed(3) + 'cqw';
+      sub.append(lbl, ctrl);
+      wrap.append(sub);
+    }
+    overlay.append(wrap);
+  };
+
+  if (page === 1) {
+    addField('name', [62, 50, 244, 82], 16, {bold: true});
+    // Class + Level + Subclass inline in the top-left identity cell
+    const clsRow = make('div', undefined, 'sheet-inline');
+    placeBox(clsRow, 264, 41, 373, 58, 9);
+    const clsInput = makeSheetControl('class_name', {placeholder: dict.sheetClassPlaceholder});
+    clsInput.style.flex = '1.4'; clsInput.style.fontSize = (9 / SHEET_W * 100).toFixed(3) + 'cqw';
+    const lvlInput = makeSheetControl('level', {center: true, bold: true, min: 1, max: 20, placeholder: dict.sheetLevelPlaceholder});
+    lvlInput.style.width = '22%'; lvlInput.style.fontSize = (9 / SHEET_W * 100).toFixed(3) + 'cqw';
+    const subInput = makeSheetControl('subclass', {placeholder: dict.sheetSubclassPlaceholder});
+    subInput.style.flex = '1.3'; subInput.style.fontSize = (9 / SHEET_W * 100).toFixed(3) + 'cqw';
+    clsRow.append(clsInput, lvlInput, subInput);
+    overlay.append(clsRow);
+
+    addField('background', [376, 41, 471, 58], 9.5);
+    addField('player', [474, 41, 565, 58], 9.5);
+    addField('ancestry', [264, 67, 371, 84], 9.5);
+    addField('alignment', [376, 67, 470, 84], 9.5);
+    addField('experience', [474, 67, 565, 84], 9.5, {min: 0, blankZero: true});
+
+    const modBadges = [];
+    const saveBadges = [];
+    const updateComputed = () => {
+      const pb = Number(sheetDraft.proficiency_bonus) || 0;
+      SHEET_ABILITIES.forEach((key, i) => {
+        const mod = abilityMod(sheetDraft[key]);
+        if (modBadges[i]) modBadges[i].textContent = signedNum(mod);
+        const prof = hasProfToken(sheetDraft.save_proficiencies, SHEET_ABILITY_NAMES[i], SHEET_ABILITY_NAMES_IT[i]);
+        if (saveBadges[i]) saveBadges[i].textContent = signedNum(mod + (prof ? pb : 0));
+      });
+    };
+
+    SHEET_ABILITIES.forEach((key, i) => {
+      const top = 149.9 + 71.6 * i;
+      addField(key, [22, top, 78, top + 28], 17, {center: true, bold: true, min: 1, max: 30, onChange: updateComputed});
+      const modNode = make('div', '', 'sheet-computed');
+      placeBox(modNode, 34, top + 30, 66, top + 45, 10);
+      overlay.append(modNode);
+      modBadges[i] = modNode;
+
+      const saveY = 196.5 + 13.5 * i;
+      const dot = make('button', '', 'sheet-dot');
+      dot.type = 'button';
+      placeDot(dot, 96, saveY + 6);
+      const isProf = hasProfToken(sheetDraft.save_proficiencies, SHEET_ABILITY_NAMES[i], SHEET_ABILITY_NAMES_IT[i]);
+      dot.setAttribute('aria-pressed', String(isProf));
+      const abLabel = lang === 'it' ? SHEET_ABILITY_NAMES_IT[i] : SHEET_ABILITY_NAMES[i];
+      dot.title = dict.toggleSaveProf(abLabel);
+      dot.setAttribute('aria-label', dot.title);
+      dot.onclick = () => {
+        const next = dot.getAttribute('aria-pressed') !== 'true';
+        dot.setAttribute('aria-pressed', String(next));
+        sheetDraft.save_proficiencies = toggleProfToken(sheetDraft.save_proficiencies, SHEET_ABILITY_NAMES[i], SHEET_ABILITY_NAMES_IT[i], next);
+        updateComputed();
+        updateSheetEditControls();
+      };
+      overlay.append(dot);
+
+      const saveNode = make('div', '', 'sheet-computed');
+      placeBox(saveNode, 102, saveY, 120, saveY + 13, 9);
+      overlay.append(saveNode);
+      saveBadges[i] = saveNode;
+    });
+
+    addField('inspiration', [90, 124, 114, 146], 10, {center: true, bold: true});
+    addField('proficiency_bonus', [83, 160, 119, 181], 13, {center: true, bold: true, onChange: updateComputed});
+    updateComputed();
+
+    SHEET_SKILLS.forEach(([key, enName, itName], i) => {
+      const top = 311.5 + 13.5 * i;
+      const numCtrl = addField(key, [101, top, 121, top + 13], 8.5, {center: true});
+      const dot = make('button', '', 'sheet-dot');
+      dot.type = 'button';
+      placeDot(dot, 96, top + 6);
+      const isProf = hasProfToken(sheetDraft.skill_proficiencies, enName, itName);
+      dot.setAttribute('aria-pressed', String(isProf));
+      const skLabel = lang === 'it' ? itName : enName;
+      dot.title = dict.toggleSkillProf(skLabel);
+      dot.setAttribute('aria-label', dot.title);
+      dot.onclick = () => {
+        const next = dot.getAttribute('aria-pressed') !== 'true';
+        dot.setAttribute('aria-pressed', String(next));
+        sheetDraft.skill_proficiencies = toggleProfToken(sheetDraft.skill_proficiencies, enName, itName, next);
+        const pb = Number(sheetDraft.proficiency_bonus) || 0;
+        const shifted = (Number(sheetDraft[key]) || 0) + (next ? pb : -pb);
+        sheetDraft[key] = shifted;
+        numCtrl.value = String(shifted);
+        markFieldDirty(numCtrl, key);
+        updateSheetEditControls();
+      };
+      overlay.append(dot);
+    });
+
+    addField('passive_perception', [22, 581, 52, 605], 13, {center: true, bold: true});
+    addField('armor_class', [217, 129, 263, 156], 17, {center: true, bold: true, min: 0, max: 99});
+    addField('initiative', [272, 131, 322, 158], 15, {center: true, bold: true});
+    addField('speed', [328, 131, 378, 160], 13, {center: true, bold: true});
+    addField('max_hp', [314, 186, 366, 202], 11, {center: true, bold: true, min: 1});
+    addField('hp', [229, 201, 370, 234], 19, {center: true, bold: true, min: 0});
+    addField('temp_hp', [229, 259, 370, 289], 17, {center: true, bold: true, min: 0});
+    addField('hit_dice_total', [246, 308, 285, 324], 9.5, {center: true, bold: true});
+    addField('hit_dice_current', [225, 325, 293, 346], 13, {center: true, bold: true});
+
+    const renderDeathDots = (key, cy, labelFn) => {
+      const dots = [];
+      const sync = () => {
+        const count = Number(sheetDraft[key]) || 0;
+        dots.forEach((d, idx) => d.setAttribute('aria-pressed', String(idx < count)));
+      };
+      for (let i = 0; i < 3; i++) {
+        const dot = make('button', '', 'sheet-dot');
+        dot.type = 'button';
+        placeDot(dot, 350.7 + 11.6 * i, cy);
+        dot.title = labelFn(i + 1);
+        dot.setAttribute('aria-label', dot.title);
+        dot.onclick = () => {
+          const cur = Number(sheetDraft[key]) || 0;
+          sheetDraft[key] = (cur === i + 1) ? i : (i + 1);
+          sync();
+          updateSheetEditControls();
+        };
+        dots.push(dot);
+        overlay.append(dot);
+      }
+      sync();
+    };
+    renderDeathDots('death_success', 318.8, dict.deathSuccessLabel);
+    renderDeathDots('death_failure', 334.0, dict.deathFailureLabel);
+
+    ['copper', 'silver', 'electrum', 'gold', 'platinum'].forEach((key, i) => {
+      const top = 591 + i * 25.9;
+      addField(key, [220, top, 253, top + 16], 9.5, {center: true, bold: true, min: 0, blankZero: true});
+    });
+
+    addStack([26, 614, 188, 748], [
+      {key: 'languages', flex: 1}, {key: 'weapon_proficiencies', flex: 1},
+      {key: 'tools', flex: 1}, {key: 'armor_proficiencies', flex: 1},
+    ], 8);
+    addField('equipment', [261, 581, 385, 749], 8.5, {multiline: true});
+    addStack([215, 385, 382, 546], [
+      {key: 'attacks', flex: 2.6}, {key: 'combat_notes', flex: 1.1}, {key: 'conditions', flex: 0.9},
+    ], 8.5);
+
+    addField('personality', [410, 129, 566, 178], 8.5, {multiline: true});
+    addField('ideals', [410, 197, 566, 246], 8.5, {multiline: true});
+    addField('bonds', [410, 253, 566, 302], 8.5, {multiline: true});
+    addField('flaws', [410, 308, 566, 357], 8.5, {multiline: true});
+    addStack([405, 372, 568, 738], [
+      {key: 'features', flex: 3.2}, {key: 'feats', flex: 1.1},
+      {key: 'spell_notes', flex: 0.9}, {key: 'saving_throw_notes', flex: 0.8},
+    ], 8.5);
+  } else if (page === 2) {
+    addField('name', [60, 51, 243, 83], 16, {bold: true});
+    ['age', 'height', 'weight', 'eyes', 'skin', 'hair'].forEach((key, i) => {
+      const x = [254, 367, 463][i % 3];
+      const y = i < 3 ? 42 : 68;
+      addField(key, [x, y, x + 94, y + 16], 9.5);
+    });
+    addField('appearance', [25, 115, 199, 340], 9.5, {multiline: true});
+    addField('allies', [217, 119, 385, 339], 9.5, {multiline: true});
+    addField('symbol', [420, 160, 542, 279], 9.5, {multiline: true});
+    addField('backstory', [25, 366, 197, 743], 9.5, {multiline: true});
+    addStack([217, 367, 564, 570], [
+      {key: 'notes', flex: 2.2}, {key: 'concentration', flex: 0.8},
+      {key: 'familiar', flex: 0.8}, {key: 'portent', flex: 0.8},
+    ], 9);
+    addField('treasure', [217, 601, 565, 741], 9.5, {multiline: true});
+  } else if (page === 3) {
+    const classMirror = make('div', [sheetDraft.class_name, sheetDraft.level, sheetDraft.subclass ? `(${sheetDraft.subclass})` : ''].filter(Boolean).join(' '), 'sheet-computed');
+    placeBox(classMirror, 64, 51, 251, 79, 14);
+    classMirror.style.justifyContent = 'flex-start';
+    overlay.append(classMirror);
+
+    addField('spellcasting_ability', [267, 48, 351, 77], 13, {center: true, bold: true});
+    addField('spell_dc', [368, 48, 452, 77], 14, {center: true, bold: true, min: 0});
+    addField('spell_attack', [471, 48, 555, 77], 14, {center: true, bold: true});
+    addField('cantrips', [26, 165, 190, 260], 10, {multiline: true});
+
+    const spellGrid = parseSpellGrid(sheetDraft);
+    SHEET_SPELL_POS.forEach(([x, slotY, listY, capacity], idx) => {
+      const lvl = idx + 1;
+      addField(`slots_${lvl}_total`, [x - 14, slotY, x + 14, slotY + 18], 11, {center: true, bold: true, min: 0, max: 99, blankZero: true});
+      addField(`slots_${lvl}_used`, [x + 64, slotY, x + 94, slotY + 18], 11, {center: true, min: 0, max: 99, blankZero: true});
+
+      while (spellGrid[lvl].length < capacity) {
+        spellGrid[lvl].push({name: '', prepared: false, ritual: false});
+      }
+      for (let i = 0; i < capacity; i++) {
+        const top = listY + 14 * i;
+        const entry = spellGrid[lvl][i];
+        const dot = make('button', '', 'sheet-dot');
+        dot.type = 'button';
+        placeDot(dot, x - 37, top + 6);
+        dot.setAttribute('aria-pressed', String(Boolean(entry.prepared)));
+        dot.title = dict.togglePrepared;
+        dot.setAttribute('aria-label', dict.togglePrepared);
+        dot.onclick = () => {
+          const next = dot.getAttribute('aria-pressed') !== 'true';
+          dot.setAttribute('aria-pressed', String(next));
+          entry.prepared = next;
+          syncSpellGridToDraft(spellGrid);
+          updateSheetEditControls();
+        };
+        overlay.append(dot);
+
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.className = 'sheet-field';
+        placeBox(inp, x - 31, top, x + 123, top + 13.5, 9);
+        inp.value = entry.name ? (entry.name + (entry.ritual ? ' (R)' : '')) : '';
+        if (i === 0 || (i > 0 && spellGrid[lvl][i - 1].name)) inp.placeholder = dict.sheetSpellPlaceholder;
+        inp.addEventListener('input', () => {
+          const raw = inp.value;
+          entry.ritual = /\(r\)\s*$/i.test(raw);
+          entry.name = raw.replace(/\s*\(r\)\s*$/i, '').trim();
+          if (!entry.name) {
+            entry.prepared = false;
+            dot.setAttribute('aria-pressed', 'false');
+          }
+          syncSpellGridToDraft(spellGrid);
+          updateSheetEditControls();
+        });
+        overlay.append(inp);
+      }
+    });
+  }
+}
+function enterSheetEdit(character) {
+  if (!character || isDm() || !state?.template_available) return;
+  sheetDraft = JSON.parse(JSON.stringify(character.fields));
+  sheetBase = JSON.parse(JSON.stringify(character.fields));
+  sheetDraftCharId = character.id;
+  sheetDraftVersion = character.version;
+  sheetSavedFlash = false;
+  sheetEditMode = true;
+  clearProposal();
+  updateSheetEditControls();
+  displaySheet(character);
+}
+function exitSheetEdit() {
+  const character = active();
+  resetSheetEditState();
+  imageReady = undefined;
+  requestedImage = undefined;
+  if (character && state?.template_available) displaySheet(character);
+}
+async function saveDirectSheet() {
+  if (!sheetEditMode || !sheetDraft) return;
+  const character = active();
+  if (!character || character.id !== sheetDraftCharId) return;
+  const diff = computeSheetDiff();
+  if (!Object.keys(diff).length) return;
+  await run(async () => {
+    const res = await api('character/save-direct', {
+      character_id: character.id,
+      version: sheetDraftVersion,
+      fields: diff,
+      lang,
+    });
+    const updated = res.character;
+    const idx = state.characters.findIndex(c => c.id === updated.id);
+    if (idx >= 0) state.characters[idx] = updated;
+    sheetBase = JSON.parse(JSON.stringify(updated.fields));
+    sheetDraft = JSON.parse(JSON.stringify(updated.fields));
+    sheetDraftVersion = updated.version;
+    sheetSavedFlash = true;
+    imageReady = undefined;
+    requestedImage = undefined;
+    clearProposal();
+    showSheetHeader(updated.fields);
+    renderMenu();
+    if (!editing) renderGroups(updated);
+    renderSheetOverlay(sheetPage);
+    updateSheetEditControls();
+    const changeLines = Object.entries(res.changes || {}).map(([field, ch]) => formatChange(fieldLabel(field), ch));
+    if (changeLines.length) {
+      const savedText = t().manualSavedPrefix + changeLines.join('\n');
+      bubble(el('sheet-chat'), 'assistant', savedText);
+      turns = [...turns.slice(-23), {role: 'assistant', text: savedText.slice(0, 2500)}];
+    }
+  }, t().savingSheet);
+}
 function displaySheet(character) {
   const names = t().pageNames;
   const count = 3;
@@ -746,23 +1355,54 @@ function displaySheet(character) {
     button.onclick = () => {
       if (sheetPage === index + 1 || routeCharId() !== character.id) return;
       sheetPage = index + 1;
-      el('live-sheet').hidden = true;
+      if (!sheetEditMode) el('sheet-stage').hidden = true;
       displaySheet(active());
     };
     return button;
   }));
+  updateSheetEditControls();
+  if (sheetEditMode && !isDm() && sheetDraftCharId === character.id) {
+    const pageNum = sheetPage;
+    if (templateObjects[pageNum]) {
+      el('live-sheet').src = templateObjects[pageNum];
+      el('live-sheet').alt = t().pageNames[pageNum - 1] + ' · ' + character.fields.name;
+      el('sheet-stage').hidden = false;
+      el('sheet-loading').hidden = true;
+      renderSheetOverlay(pageNum);
+      return;
+    }
+    const tKey = 'tpl/' + pageNum;
+    requestedImage = tKey;
+    el('sheet-loading').hidden = false;
+    el('sheet-loading').textContent = t().loadingSheet;
+    api('sheet-template/' + pageNum).then(picture => {
+      templateObjects[pageNum] = URL.createObjectURL(picture);
+      if (!sheetEditMode || sheetPage !== pageNum || routeCharId() !== character.id) return;
+      el('live-sheet').src = templateObjects[pageNum];
+      el('live-sheet').alt = t().pageNames[pageNum - 1] + ' · ' + character.fields.name;
+      el('sheet-stage').hidden = false;
+      el('sheet-loading').hidden = true;
+      renderSheetOverlay(pageNum);
+    }).catch(error => {
+      if (requestedImage === tKey) el('sheet-loading').textContent = error.message;
+    }).finally(() => {
+      if (requestedImage === tKey) requestedImage = undefined;
+    });
+    return;
+  }
+  el('sheet-overlay').hidden = true;
   const key = [character.id, character.version, sheetPage].join('/');
   if (key === requestedImage || key === imageReady) return;
   requestedImage = key;
   el('sheet-loading').hidden = false;
   el('sheet-loading').textContent = t().loadingSheet;
   api('sheet-page/' + character.id + '/' + sheetPage).then(picture => {
-    if (requestedImage !== key || routeCharId() !== character.id) return;
+    if (requestedImage !== key || routeCharId() !== character.id || sheetEditMode) return;
     if (sheetObject) URL.revokeObjectURL(sheetObject);
     sheetObject = URL.createObjectURL(picture);
     el('live-sheet').src = sheetObject;
     el('live-sheet').alt = t().pageNames[sheetPage - 1] + ' · ' + character.fields.name;
-    el('live-sheet').hidden = false;
+    el('sheet-stage').hidden = false;
     el('sheet-loading').hidden = true;
     imageReady = key;
   }).catch(error => {
@@ -963,10 +1603,11 @@ function renderRoute(force = false) {
   }
   if (force || renderedId !== character?.id) {
     editing = undefined;
+    resetSheetEditState();
     resetChat();
     el('groups').replaceChildren();
     el('field-editor').open = false;
-    el('live-sheet').hidden = true;
+    el('sheet-stage').hidden = true;
     requestedImage = undefined;
     imageReady = undefined;
     sheetPage = 1;
@@ -1075,7 +1716,7 @@ async function refresh(force = false) {
   el('index-status').hidden = Boolean(next.passages);
   el('index-status').textContent = t().noManuals;
   if (modelChanged || force) syncModelForm(force);
-  if (changed || force) renderRoute(force);
+  if (force || (changed && !sheetEditMode)) renderRoute(force);
   sessionStorage.setItem('mordenkainen-token', authToken);
   el('login').hidden = true;
   el('workspace').hidden = false;
@@ -1414,9 +2055,30 @@ el('save').onclick = () => run(async () => {
   bubble(el('sheet-chat'), 'assistant', savedText);
   turns = [...turns.slice(-23), {role: 'assistant', text: savedText.slice(0, 2500)}];
   await refresh();
+  if (sheetEditMode) {
+    const fresh = active();
+    if (fresh && fresh.id === sheetDraftCharId) {
+      sheetBase = JSON.parse(JSON.stringify(fresh.fields));
+      sheetDraft = JSON.parse(JSON.stringify(fresh.fields));
+      sheetDraftVersion = fresh.version;
+      renderSheetOverlay(sheetPage);
+      updateSheetEditControls();
+    } else {
+      resetSheetEditState();
+    }
+  }
 });
 el('cancel').onclick = clearProposal;
 el('reset-chat').onclick = resetChat;
+el('sheet-edit-toggle').onclick = () => enterSheetEdit(active());
+el('sheet-direct-save').onclick = () => saveDirectSheet();
+el('sheet-direct-cancel').onclick = () => exitSheetEdit();
+document.addEventListener('keydown', event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && sheetEditMode) {
+    event.preventDefault();
+    saveDirectSheet();
+  }
+});
 el('model-panel').ontoggle = () => {
   if (el('model-panel').open) {
     el('model-msg').textContent = '';

@@ -164,6 +164,15 @@ def third(page, f):
             draw(page, (x-31, top, x+123, top+13), name, 10)
 
 
+@lru_cache(maxsize=6)
+def render_template_page(source, number):
+    import pymupdf
+
+    with pymupdf.open(source) as document:
+        page = document[number - 1]
+        return page.get_pixmap(matrix=pymupdf.Matrix(1.7, 1.7), alpha=False).tobytes("png")
+
+
 @lru_cache(maxsize=24)
 def render_page(source, number, serialized):
     import pymupdf
