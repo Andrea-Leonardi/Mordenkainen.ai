@@ -278,8 +278,37 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 .new-campaign-box summary { font-size:.88rem; color:var(--muted) }
 .view-section { max-width:64rem; margin-inline:auto }
 .session-card { border:1px solid var(--line); border-radius:.75rem; background:var(--surface); padding:.75rem .95rem; margin-bottom:.8rem }
-.session-card summary { display:flex; align-items:center; justify-content:space-between; gap:.6rem; flex-wrap:wrap }
+.session-card summary { display:flex; align-items:center; justify-content:space-between; gap:.35rem .6rem; flex-wrap:wrap }
 .session-meta { color:var(--muted); font-size:.82rem; font-weight:500 }
+.session-snippet { flex-basis:100%; font-size:.84rem; font-weight:400; color:var(--muted); line-height:1.45; margin-top:.18rem; padding:.38rem .55rem; border-radius:.42rem; background:#14151d; border-left:2px solid var(--gold) }
+.session-snippet mark { background:rgba(239,199,131,.28); color:var(--gold); padding:0 .14rem; border-radius:.2rem; font-weight:650 }
+.notes-search-bar { display:flex; align-items:center; gap:.45rem; padding:.32rem .55rem .32rem .75rem; margin-bottom:.9rem; border:1px solid var(--line); border-radius:.7rem; background:var(--surface) }
+.notes-search-bar:focus-within { border-color:var(--violet) }
+.notes-search-bar svg { flex:none; color:var(--muted) }
+.notes-search-bar input { flex:1; min-width:0; border:0; background:transparent; padding:.42rem .2rem; outline:none }
+.notes-search-bar input::-webkit-search-cancel-button { -webkit-appearance:none }
+.notes-search-clear { flex:none; padding:.22rem .5rem; font-size:.86rem; background:transparent; color:var(--muted); border:1px solid transparent; border-radius:.4rem }
+.notes-search-clear:hover { color:var(--text); background:var(--raised); filter:none }
+.notes-search-meta { font-size:.82rem; color:var(--gold); margin:-.45rem 0 .75rem .15rem; font-weight:600 }
+.bottom-nav {
+  display:none; position:fixed; bottom:0; left:0; right:0; z-index:45;
+  grid-template-columns:repeat(4,1fr);
+  background:rgba(21,21,29,.96); backdrop-filter:blur(12px);
+  border-top:1px solid var(--line);
+  padding:.25rem .35rem calc(.28rem + env(safe-area-inset-bottom, 0px));
+}
+.bottom-nav a, .bottom-nav button {
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.16rem;
+  min-height:3.25rem; padding:.3rem .2rem; border:0; border-radius:.5rem;
+  background:transparent; color:var(--muted); text-decoration:none;
+  font-size:.72rem; font-weight:600; line-height:1.1; cursor:pointer;
+}
+.bottom-nav a:hover, .bottom-nav button:hover { color:var(--text); filter:none }
+.bottom-nav a[aria-current=page], .bottom-nav button[aria-pressed=true] { color:var(--gold); background:rgba(239,199,131,.1) }
+@media (max-width: 768px) {
+  .bottom-nav { display:grid }
+  main { padding-bottom:calc(4.9rem + env(safe-area-inset-bottom, 0px)) }
+}
 .session-grid { display:grid; grid-template-columns:6rem minmax(0,1fr) 9.5rem; gap:.55rem; margin:.5rem 0 }
 .session-body { min-height:9rem }
 .dm-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(20rem,1fr)); gap:1rem }
@@ -432,6 +461,13 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 </div>
 </form>
 </section>
+<div class="notes-search-bar">
+<svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.8"/><path d="M13.5 13.5L17.5 17.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+<label class="sr-only" for="notes-search" data-i18n="notesSearchLabel">Search notes</label>
+<input id="notes-search" type="search" data-i18n-placeholder="notesSearchPlaceholder" placeholder="Search notes (e.g. Casimir, Kazak, tarots)…">
+<button type="button" id="notes-search-clear" class="notes-search-clear" hidden aria-label="Clear search">✕</button>
+</div>
+<p id="notes-search-meta" class="notes-search-meta" hidden role="status"></p>
 <div id="sessions-list"></div>
 </div>
 <div id="dm-view" class="view-section" hidden>
@@ -581,6 +617,24 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 </div>
 </div>
 </main>
+<nav class="bottom-nav" aria-label="Quick navigation">
+<a id="bn-chat" href="#questions">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 3.5V16H6.5A2.5 2.5 0 0 1 4 13.5v-7Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+<span data-i18n="navChatbot">Chatbot</span>
+</a>
+<a id="bn-notes" href="#notes">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 4h9l4 4v11.5A1.5 1.5 0 0 1 17.5 21h-11A1.5 1.5 0 0 1 5 19.5v-14A1.5 1.5 0 0 1 6.5 4H6Zm8 0v4.5h4.5M8.5 12h7M8.5 15.5h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<span data-i18n="navNotes">Notes</span>
+</a>
+<button type="button" id="bn-sheet">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="8" r="3.5" stroke="currentColor" stroke-width="1.7"/><path d="M5.5 19.5c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+<span data-i18n="bottomSheetTab">Sheet</span>
+</button>
+<button type="button" id="bn-menu" aria-pressed="false">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+<span data-i18n="bottomMenuTab">Menu</span>
+</button>
+</nav>
 </div>
 <script>
 const el = id => document.getElementById(id);
@@ -654,6 +708,11 @@ const I18N = {
     switchModeBtn: 'Switch campaign / mode',
     modelSubtitle: 'Choose between your local Ollama server or a remote GPU (e.g. Google Colab), and configure context and thinking.',
     activeModelLabel: 'Active now', menuOpenLabel: 'Open menu', menuCloseLabel: 'Close menu',
+    bottomSheetTab: 'Sheet', bottomMenuTab: 'Menu',
+    notesSearchLabel: 'Search campaign notes',
+    notesSearchPlaceholder: 'Search notes (e.g. Casimir, Kazak, tarots)…',
+    notesMatchesCount: (n, tot) => n === 1 ? `1 matching session (of ${tot})` : `${n} matching sessions (of ${tot})`,
+    notesNoMatches: q => `No session matches “${q}”.`,
   },
   it: {
     pinLabel: 'PIN della campagna', signIn: 'Entra',
@@ -724,6 +783,11 @@ const I18N = {
     switchModeBtn: 'Cambia campagna / modalità',
     modelSubtitle: 'Scegli se usare Ollama in locale oppure una GPU remota (es. Google Colab) e imposta contesto e thinking.',
     activeModelLabel: 'Attivo ora', menuOpenLabel: 'Apri menù', menuCloseLabel: 'Chiudi menù',
+    bottomSheetTab: 'Scheda', bottomMenuTab: 'Menù',
+    notesSearchLabel: 'Cerca negli appunti',
+    notesSearchPlaceholder: 'Cerca negli appunti (es. Casimir, Kazak, tarocchi)…',
+    notesMatchesCount: (n, tot) => n === 1 ? `1 sessione trovata (su ${tot})` : `${n} sessioni trovate (su ${tot})`,
+    notesNoMatches: q => `Nessuna sessione contiene “${q}”.`,
   },
 };
 const IT_GROUPS = {
@@ -780,6 +844,7 @@ const fieldLabel = key => (lang === 'it' && IT_FIELDS[key]) ? IT_FIELDS[key] : (
 const groupLabel = group => (lang === 'it' && IT_GROUPS[group]) ? IT_GROUPS[group] : group;
 let authToken = sessionStorage.getItem('mordenkainen-token') || '';
 let state, pending, editing, turns = [], generalTurns = [], busy = false, renderedId, polling = false;
+let notesQuery = '', lastCharId = Number(localStorage.getItem('mordenkainen-last-char')) || null;
 const dirtySessionIds = new Set();
 let sheetObject, requestedImage, imageReady;
 let sheetPage = 1;
@@ -897,6 +962,8 @@ function signOut(clearHash = true) {
   pending = undefined;
   editing = undefined;
   dirtySessionIds.clear();
+  notesQuery = '';
+  if (el('notes-search')) el('notes-search').value = '';
   resetSheetEditState();
   setDrawerOpen(false);
   generalTurns = [];
@@ -940,6 +1007,7 @@ function setDrawerOpen(open) {
   backdrop.classList.toggle('open', open);
   document.body.classList.toggle('drawer-open', open);
   toggle.setAttribute('aria-expanded', String(open));
+  if (el('bn-menu')) el('bn-menu').setAttribute('aria-pressed', String(open));
 }
 function characterLink(character, card = false) {
   const f = character.fields;
@@ -1004,6 +1072,11 @@ function renderMenu() {
     if (view === name) el(id).setAttribute('aria-current', 'page');
     else el(id).removeAttribute('aria-current');
   }
+  for (const [id, name] of [['bn-chat', 'general'], ['bn-notes', 'notes']]) {
+    if (view === name) el(id).setAttribute('aria-current', 'page');
+    else el(id).removeAttribute('aria-current');
+  }
+  if (el('bn-sheet')) el('bn-sheet').setAttribute('aria-pressed', String(view === 'character'));
 }
 function showSheetHeader(f) {
   el('character-name').textContent = f.name;
@@ -1638,6 +1711,47 @@ function openEditor(character, group, entries, detail) {
     }, t().checkingChanges);
   };
 }
+function normSearch(text) {
+  return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+function buildSnippetNode(body, terms) {
+  const clean = String(body || '').replace(/\s+/g, ' ').trim();
+  if (!clean || !terms.length) return null;
+  const norm = normSearch(clean);
+  let bestIdx = -1;
+  for (const term of terms) {
+    const idx = norm.indexOf(term);
+    if (idx >= 0 && (bestIdx === -1 || idx < bestIdx)) bestIdx = idx;
+  }
+  if (bestIdx < 0) return null;
+  const start = Math.max(0, bestIdx - 65);
+  const end = Math.min(clean.length, bestIdx + 145);
+  const slice = (start > 0 ? '…' : '') + clean.slice(start, end) + (end < clean.length ? '…' : '');
+  const box = make('div', undefined, 'session-snippet');
+  const normSlice = normSearch(slice);
+  const ranges = [];
+  for (const term of terms) {
+    let pos = 0;
+    while (term && (pos = normSlice.indexOf(term, pos)) !== -1) {
+      ranges.push([pos, pos + term.length]);
+      pos += term.length;
+    }
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const r of ranges) {
+    if (!merged.length || r[0] > merged[merged.length - 1][1]) merged.push([...r]);
+    else merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], r[1]);
+  }
+  let cursor = 0;
+  for (const [a, b] of merged) {
+    if (a > cursor) box.append(document.createTextNode(slice.slice(cursor, a)));
+    box.append(make('mark', slice.slice(a, b)));
+    cursor = b;
+  }
+  if (cursor < slice.length) box.append(document.createTextNode(slice.slice(cursor)));
+  return box;
+}
 function renderSessions() {
   if (!state) return;
   const list = el('sessions-list');
@@ -1646,8 +1760,13 @@ function renderSessions() {
   );
   const openIds = new Set([...list.querySelectorAll('details[open]')].map(n => Number(n.dataset.sessionId)));
   const sessions = state.sessions || [];
+  const rawQuery = notesQuery.trim();
+  const terms = normSearch(rawQuery).split(/\s+/).filter(Boolean);
+  el('notes-search-clear').hidden = !rawQuery;
+  const meta = el('notes-search-meta');
   if (!sessions.length) {
     dirtySessionIds.clear();
+    meta.hidden = true;
     list.replaceChildren(make('p', t().noSessionsYet, 'meta'));
     return;
   }
@@ -1655,17 +1774,37 @@ function renderSessions() {
   for (const id of [...dirtySessionIds]) {
     if (!activeIds.has(id)) dirtySessionIds.delete(id);
   }
-  const nodes = sessions.map((s, idx) => {
+  const filtered = terms.length
+    ? sessions.filter(s => {
+        const hay = normSearch(`${s.session_number} ${s.title} ${s.session_date || ''} ${s.body || ''}`);
+        return terms.every(term => hay.includes(term));
+      })
+    : sessions;
+  if (terms.length) {
+    meta.hidden = false;
+    meta.textContent = filtered.length ? t().notesMatchesCount(filtered.length, sessions.length) : t().notesNoMatches(rawQuery);
+  } else {
+    meta.hidden = true;
+  }
+  if (!filtered.length) {
+    list.replaceChildren(make('p', t().notesNoMatches(rawQuery), 'meta'));
+    return;
+  }
+  const nodes = filtered.map((s, idx) => {
     // Preserve any card with unsaved user edits untouched
     if (dirtySessionIds.has(s.id) && existingCards.has(s.id)) {
       return existingCards.get(s.id);
     }
     const details = make('details', undefined, 'session-card');
     details.dataset.sessionId = String(s.id);
-    details.open = openIds.has(s.id) || (!openIds.size && idx === 0);
+    details.open = openIds.has(s.id) || (!terms.length && !openIds.size && idx === 0);
     const summary = make('summary');
     summary.append(make('span', t().sessionHeading(s.session_number, s.title)));
     summary.append(make('span', s.session_date || '', 'session-meta'));
+    if (terms.length) {
+      const snippet = buildSnippetNode(s.body, terms);
+      if (snippet) summary.append(snippet);
+    }
     details.append(summary);
     const form = make('form');
     const grid = make('div', undefined, 'session-grid');
@@ -1802,6 +1941,8 @@ function renderRoute(force = false) {
     loadModelsForDraft();
   }
   if (character) {
+    lastCharId = character.id;
+    localStorage.setItem('mordenkainen-last-char', String(character.id));
     showSheetHeader(character.fields);
     el("sheet-panel").hidden = !state.template_available;
     if (state.template_available) displaySheet(character);
@@ -2280,6 +2421,28 @@ document.addEventListener('keydown', event => {
 el('menu-toggle').onclick = () => setDrawerOpen(!el('nav-drawer').classList.contains('open'));
 el('menu-close').onclick = () => setDrawerOpen(false);
 el('drawer-backdrop').onclick = () => setDrawerOpen(false);
+el('bn-menu').onclick = () => setDrawerOpen(!el('nav-drawer').classList.contains('open'));
+el('bn-sheet').onclick = () => {
+  if (!state) return;
+  const target = state.characters.find(c => c.id === lastCharId) || state.characters[0];
+  if (target) {
+    setDrawerOpen(false);
+    location.hash = '#character-' + target.id;
+  } else {
+    el('nav-chars-toggle').open = true;
+    setDrawerOpen(true);
+  }
+};
+el('notes-search').addEventListener('input', () => {
+  notesQuery = el('notes-search').value;
+  renderSessions();
+});
+el('notes-search-clear').onclick = () => {
+  notesQuery = '';
+  el('notes-search').value = '';
+  renderSessions();
+  el('notes-search').focus();
+};
 el('topbar-context').onclick = () => {
   el('nav-mode-toggle').open = true;
   setDrawerOpen(true);
