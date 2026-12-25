@@ -1359,8 +1359,8 @@ function renderRoleChrome() {
 function renderMenu() {
   const view = routeView();
   el('nav-characters').replaceChildren(...state.characters.map(character => characterLink(character)));
-  el('party').hidden = !state.characters.length;
-  el('roster').replaceChildren(...state.characters.map(character => characterLink(character, true)));
+  el('party').hidden = !isDm() || !state.characters.length;
+  el('roster').replaceChildren(...(isDm() ? state.characters.map(character => characterLink(character, true)) : []));
   for (const [id, name] of [['general-link', 'general'], ['notes-link', 'notes'], ['dm-link', 'dm'], ['model-link', 'model'], ['player-sheet-link', 'character']]) {
     if (view === name) el(id).setAttribute('aria-current', 'page');
     else el(id).removeAttribute('aria-current');
