@@ -168,8 +168,9 @@ def campaign_paths(slug):
     return paths
 
 
-def sign_session_token(campaign_id, role):
-    payload = f"{int(campaign_id)}:{role}"
+def sign_session_token(campaign_id, role, character_id=None):
+    cid = int(character_id) if (role == "player" and character_id) else 0
+    payload = f"{int(campaign_id)}:{role}:{cid}"
     sig = hmac.digest(SESSION_KEY, payload.encode("ascii"), "sha256").hex()
     return f"{payload}:{sig}"
 
@@ -179,20 +180,30 @@ def verify_session_token(auth_header):
         return None
     raw = auth_header[7:].strip()
     parts = raw.split(":")
-    if len(parts) != 3 or parts[1] not in ("player", "dm"):
+    if len(parts) != 4 or parts[1] not in ("player", "dm"):
         return None
     try:
         campaign_id = int(parts[0])
+        cid = int(parts[2])
     except ValueError:
         return None
-    expected = sign_session_token(campaign_id, parts[1])
+    if cid < 0 or (parts[1] == "dm" and cid != 0):
+        return None
+    expected = sign_session_token(campaign_id, parts[1], cid or None)
     if not hmac.compare_digest(raw.encode("ascii"), expected.encode("ascii")):
         return None
     with database() as db:
         exists = db.execute("SELECT 1 FROM campaigns WHERE id=?", (campaign_id,)).fetchone()
-    if not exists:
-        return None
-    return campaign_id, parts[1]
+        if not exists:
+            return None
+        bound_char_id = None
+        if parts[1] == "player" and cid > 0:
+            still_in = db.execute(
+                "SELECT 1 FROM characters WHERE id=? AND campaign_id=?", (cid, campaign_id),
+            ).fetchone()
+            if still_in:
+                bound_char_id = cid
+    return campaign_id, parts[1], bound_char_id
 
 
 @contextmanager
@@ -237,7 +248,7 @@ def initialize():
             );
             CREATE TABLE IF NOT EXISTS characters (
                 id INTEGER PRIMARY KEY,
-                campaign_id INTEGER NOT NULL DEFAULT 1,
+                campaign_id INTEGER DEFAULT NULL,
                 name TEXT NOT NULL COLLATE NOCASE,
                 level INTEGER NOT NULL,
                 constitution INTEGER NOT NULL,
@@ -249,20 +260,23 @@ def initialize():
                 UNIQUE(campaign_id, name)
             );
         """)
-        columns = {row["name"] for row in db.execute("PRAGMA table_info(characters)")}
+        table_info = list(db.execute("PRAGMA table_info(characters)"))
+        columns = {row["name"] for row in table_info}
         if "profile" not in columns:
             db.execute("ALTER TABLE characters ADD COLUMN profile TEXT NOT NULL DEFAULT '{}'")
         for field, default in (("hp", 20), ("max_hp", 20), ("temp_hp", 0)):
             if field not in columns:
                 db.execute(f"ALTER TABLE characters ADD COLUMN {field} INTEGER NOT NULL DEFAULT {default}")
         if "campaign_id" not in columns:
-            db.execute("ALTER TABLE characters ADD COLUMN campaign_id INTEGER NOT NULL DEFAULT 1")
+            db.execute("ALTER TABLE characters ADD COLUMN campaign_id INTEGER DEFAULT 1")
+            table_info = list(db.execute("PRAGMA table_info(characters)"))
+        camp_col = next((row for row in table_info if row["name"] == "campaign_id"), None)
         char_sql = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='characters'").fetchone()["sql"]
-        if "UNIQUE(campaign_id, name)" not in (char_sql or ""):
+        if "UNIQUE(campaign_id, name)" not in (char_sql or "") or (camp_col and camp_col["notnull"] == 1):
             db.executescript("""
                 CREATE TABLE characters_migrated (
                     id INTEGER PRIMARY KEY,
-                    campaign_id INTEGER NOT NULL DEFAULT 1,
+                    campaign_id INTEGER DEFAULT NULL,
                     name TEXT NOT NULL COLLATE NOCASE,
                     level INTEGER NOT NULL,
                     constitution INTEGER NOT NULL,
@@ -1286,11 +1300,16 @@ def question_context(question, history):
     return f"{previous[:400]} {question}"
 
 
-def requested_characters(question, standalone, campaign_id=1):
+def requested_characters(question, standalone, campaign_id=1, character_id=None):
     with database() as db:
-        roster = [character_data(row) for row in db.execute(
-            "SELECT * FROM characters WHERE campaign_id=? ORDER BY id", (campaign_id,),
-        )]
+        if character_id is not None:
+            roster = [character_data(row) for row in db.execute(
+                "SELECT * FROM characters WHERE id=? AND campaign_id=? ORDER BY id", (character_id, campaign_id),
+            )]
+        else:
+            roster = [character_data(row) for row in db.execute(
+                "SELECT * FROM characters WHERE campaign_id=? ORDER BY id", (campaign_id,),
+            )]
     combined = f"{question} {standalone}".casefold()
     requested = []
     for character in roster:
@@ -1308,7 +1327,7 @@ def requested_characters(question, standalone, campaign_id=1):
     return [character_context(character, standalone) for character in requested]
 
 
-def answer(question, history=None, campaign_id=1, role="player"):
+def answer(question, history=None, campaign_id=1, role="player", character_id=None):
     history = [] if history is None else history
     campaign = get_campaign(campaign_id)
     standalone = question_context(question, history)
@@ -1338,7 +1357,7 @@ def answer(question, history=None, campaign_id=1, role="player"):
             else:
                 sources = [*sources[:1], item, *(entry for entry in sources[1:] if entry != item)][:6]
     rules = campaign.get("house_rules", "")
-    characters = requested_characters(question, standalone, campaign_id=campaign_id)
+    characters = requested_characters(question, standalone, campaign_id=campaign_id, character_id=character_id)
     conversation_history = history[-24:]
     manuals_ready = passages_available()
     sessions = list_sessions(campaign_id)
@@ -2325,6 +2344,83 @@ def save_character(data, campaign_id=None):
         raise ValueError("A character already has this name in this campaign.") from error
 
 
+def character_summary(row):
+    profile = json.loads(row["profile"] or "{}")
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "level": row["level"],
+        "class_name": str(profile.get("class_name") or ""),
+        "subclass": str(profile.get("subclass") or ""),
+        "ancestry": str(profile.get("ancestry") or ""),
+    }
+
+
+def list_character_summaries(campaign_id):
+    with database() as db:
+        rows = db.execute(
+            "SELECT id, name, level, profile FROM characters WHERE campaign_id=? ORDER BY name",
+            (campaign_id,),
+        ).fetchall()
+    return [character_summary(row) for row in rows]
+
+
+def list_unassigned_characters():
+    with database() as db:
+        rows = db.execute(
+            "SELECT id, name, level, profile FROM characters WHERE campaign_id IS NULL ORDER BY name",
+        ).fetchall()
+    return [character_summary(row) for row in rows]
+
+
+def detach_character(character_id, campaign_id):
+    try:
+        cid = int(character_id)
+    except (ValueError, TypeError) as error:
+        raise ValueError("Invalid character ID.") from error
+    with database() as db:
+        updated = db.execute(
+            "UPDATE characters SET campaign_id=NULL WHERE id=? AND campaign_id=?",
+            (cid, campaign_id),
+        )
+        if updated.rowcount != 1:
+            raise ValueError("Character not found in this campaign.")
+    return {"removed": True, "id": cid}
+
+
+def attach_character(character_id, campaign_id):
+    try:
+        cid = int(character_id)
+    except (ValueError, TypeError) as error:
+        raise ValueError("Invalid character ID.") from error
+    try:
+        with database() as db:
+            updated = db.execute(
+                "UPDATE characters SET campaign_id=? WHERE id=? AND campaign_id IS NULL",
+                (campaign_id, cid),
+            )
+            if updated.rowcount != 1:
+                raise ValueError("Character is not available to add.")
+    except sqlite3.IntegrityError as error:
+        raise ValueError("A character with this name already exists in this campaign.") from error
+    return {"id": cid}
+
+
+def select_player_character(campaign_id, character_id):
+    try:
+        cid = int(character_id)
+    except (ValueError, TypeError) as error:
+        raise ValueError("Select a character.") from error
+    with database() as db:
+        row = db.execute(
+            "SELECT id FROM characters WHERE id=? AND campaign_id=?",
+            (cid, campaign_id),
+        ).fetchone()
+    if row is None:
+        raise ValueError("Character not found in this campaign.")
+    return {"token": sign_session_token(campaign_id, "player", cid), "character_id": cid}
+
+
 def create_character(name, campaign_id=1):
     if not isinstance(name, str) or not 0 < len(name.strip()) <= 100:
         raise ValueError("Enter a name of 1–100 characters.")
@@ -2357,7 +2453,7 @@ class Handler(BaseHTTPRequestHandler):
         return sess
 
     def require_role(self, sess, expected_role):
-        _, role = sess
+        _, role, _ = sess
         if role != expected_role:
             msg = (
                 "Dungeon Master access required."
@@ -2365,6 +2461,23 @@ class Handler(BaseHTTPRequestHandler):
                 else "Read-only in Master view: only players can edit character sheets."
             )
             self.send({"error": msg}, 403)
+            return False
+        return True
+
+    def require_player_character(self, sess, target_char_id):
+        _, role, bound_char_id = sess
+        if role == "dm":
+            return True
+        if bound_char_id is None:
+            self.send({"error": "Select your character first."}, 403)
+            return False
+        try:
+            tid = int(target_char_id)
+        except (ValueError, TypeError):
+            self.send({"error": "Invalid character."}, 400)
+            return False
+        if tid != bound_char_id:
+            self.send({"error": "You can only access your own character sheet."}, 403)
             return False
         return True
 
@@ -2401,9 +2514,11 @@ class Handler(BaseHTTPRequestHandler):
             sess = self.session()
             if not sess:
                 return
-            campaign_id, _ = sess
+            campaign_id, _, _ = sess
             try:
                 identifier, number = map(int, match.groups())
+                if not self.require_player_character(sess, identifier):
+                    return
                 character = selected_character(identifier, campaign_id=campaign_id)
                 if not SHEET_TEMPLATE.is_file() or not 1 <= number <= 3:
                     raise ValueError("Sheet page unavailable.")
@@ -2415,19 +2530,29 @@ class Handler(BaseHTTPRequestHandler):
             sess = self.session()
             if not sess:
                 return
-            campaign_id, role = sess
+            campaign_id, role, bound_char_id = sess
             campaign = get_campaign(campaign_id)
+            needs_picker = role == "player" and bound_char_id is None
             with database() as db:
-                rows = [character_data(row) for row in db.execute(
-                    "SELECT * FROM characters WHERE campaign_id=? ORDER BY name", (campaign_id,),
-                )]
+                if role == "dm":
+                    rows = [character_data(row) for row in db.execute(
+                        "SELECT * FROM characters WHERE campaign_id=? ORDER BY name", (campaign_id,),
+                    )]
+                elif bound_char_id is not None:
+                    rows = [character_data(row) for row in db.execute(
+                        "SELECT * FROM characters WHERE id=? AND campaign_id=?", (bound_char_id, campaign_id),
+                    )]
+                else:
+                    rows = []
                 count = db.execute("SELECT count(*) FROM passages").fetchone()[0]
             payload = {
                 "campaign": {"id": campaign["id"], "slug": campaign["slug"], "name": campaign["name"]},
                 "role": role,
+                "character_id": bound_char_id,
+                "needs_character_selection": needs_picker,
                 "characters": rows,
-                "sessions": list_sessions(campaign_id),
-                "public_documents": list_campaign_documents(campaign_id, include_dm=False),
+                "sessions": [] if needs_picker else list_sessions(campaign_id),
+                "public_documents": [] if needs_picker else list_campaign_documents(campaign_id, include_dm=False),
                 "house_rules": campaign["house_rules"],
                 "passages": count,
                 "model": MODEL,
@@ -2435,7 +2560,11 @@ class Handler(BaseHTTPRequestHandler):
                 "fields": FIELDS,
                 "template_available": SHEET_TEMPLATE.is_file(),
             }
+            if needs_picker:
+                payload["picker_characters"] = list_character_summaries(campaign_id)
+                payload["unassigned_characters"] = list_unassigned_characters()
             if role == "dm":
+                payload["unassigned_characters"] = list_unassigned_characters()
                 payload["dm_documents"] = list_campaign_documents(campaign_id, include_dm=True)
                 payload["campaign_settings"] = {
                     "name": campaign["name"],
@@ -2476,17 +2605,32 @@ class Handler(BaseHTTPRequestHandler):
             sess = self.session()
             if not sess:
                 return
-            campaign_id, role = sess
+            campaign_id, role, bound_char_id = sess
             max_body = 65 * 1024 * 1024 if self.path == "/api/dm/upload" else 1048576
             data = self.read_json_body(max_bytes=max_body)
 
-            if self.path == "/api/ask":
+            if self.path == "/api/select-character":
+                if not self.require_role(sess, "player"):
+                    return
+                if bound_char_id is not None:
+                    self.send({"error": "Character already selected for this session. Sign in again to switch."}, 403)
+                    return
+                self.send(select_player_character(campaign_id, data.get("character_id")))
+            elif self.path == "/api/ask":
+                if role == "player" and bound_char_id is None:
+                    self.send({"error": "Select your character first."}, 403)
+                    return
                 text = data["text"].strip()
                 if not 0 < len(text) <= 1000:
                     raise ValueError("Enter 1–1,000 characters.")
-                self.send(answer(text, data.get("history"), campaign_id=campaign_id, role=role))
+                self.send(answer(
+                    text, data.get("history"), campaign_id=campaign_id, role=role,
+                    character_id=bound_char_id if role == "player" else None,
+                ))
             elif self.path == "/api/propose":
                 if not self.require_role(sess, "player"):
+                    return
+                if not self.require_player_character(sess, data.get("character_id")):
                     return
                 if data.get("action") == "long_rest":
                     self.send(proposal({"character_id": data.get("character_id"), "action": "long_rest", "lang": data.get("lang")}, campaign_id=campaign_id))
@@ -2498,6 +2642,8 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/edit":
                 if not self.require_role(sess, "player"):
                     return
+                if not self.require_player_character(sess, data.get("character_id")):
+                    return
                 character = selected_character(data.get("character_id"), campaign_id=campaign_id)
                 if data.get("version") != character["version"]:
                     raise ValueError("The sheet changed. Reopen it before editing again.")
@@ -2506,16 +2652,36 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Invalid fields.")
                 self.send(build_proposal(character, changes, lang=detect_lang(data)))
             elif self.path == "/api/characters":
-                if not self.require_role(sess, "player"):
+                if role == "player" and bound_char_id is not None:
+                    self.send({"error": "Character already selected for this session."}, 403)
                     return
-                self.send(create_character(data["name"], campaign_id=campaign_id), 201)
+                created = create_character(data["name"], campaign_id=campaign_id)
+                if role == "player":
+                    created["token"] = sign_session_token(campaign_id, "player", created["id"])
+                self.send(created, 201)
+            elif self.path == "/api/characters/attach":
+                if role == "player" and bound_char_id is not None:
+                    self.send({"error": "Character already selected for this session."}, 403)
+                    return
+                attached = attach_character(data.get("character_id"), campaign_id=campaign_id)
+                if role == "player":
+                    attached["token"] = sign_session_token(campaign_id, "player", attached["id"])
+                self.send(attached, 200)
+            elif self.path == "/api/dm/characters/remove":
+                if not self.require_role(sess, "dm"):
+                    return
+                self.send(detach_character(data.get("character_id"), campaign_id=campaign_id))
             elif self.path == "/api/save":
                 if not self.require_role(sess, "player"):
+                    return
+                if not self.require_player_character(sess, (data.get("after") or {}).get("id")):
                     return
                 save_character(data, campaign_id=campaign_id)
                 self.send({"saved": True})
             elif self.path == "/api/character/save-direct":
                 if not self.require_role(sess, "player"):
+                    return
+                if not self.require_player_character(sess, data.get("character_id")):
                     return
                 self.send(save_character_direct(data, campaign_id=campaign_id))
             elif self.path == "/api/sessions":

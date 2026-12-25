@@ -123,11 +123,33 @@ body.drawer-open { overflow: hidden }
 #new-character input { padding: .5rem .65rem; font-size: .9rem }
 #new-character button { margin-top: .45rem; width: 100%; padding: .48rem .7rem; font-size: .86rem }
 main { width: 100%; max-width: 103rem; margin-inline: auto; padding: clamp(.9rem, 2.8vw, 2.5rem) clamp(.85rem, 3vw, 2.75rem) }
-#login { width: min(91%, 29rem); margin: 13vh auto; border: 1px solid var(--line); background: var(--surface); padding: 2rem; border-radius: .85rem }
-#login .brand { margin-bottom: 1.3rem; font-size: 1.75rem }
+#login, #char-picker { width: min(91%, 31rem); margin: 10vh auto; border: 1px solid var(--line); background: var(--surface); padding: 2rem; border-radius: .85rem }
+#login .brand, #char-picker .brand { margin-bottom: 1.3rem; font-size: 1.75rem }
 #login button { margin-top: .8rem }
-#status, #login-error { color: var(--danger); margin: 0 0 .8rem; font-size: .92rem }
-#status:empty, #login-error:empty { display: none }
+#status, #login-error, #picker-error { color: var(--danger); margin: 0 0 .8rem; font-size: .92rem }
+#status:empty, #login-error:empty, #picker-error:empty { display: none }
+.picker-head { margin-bottom: 1rem }
+.picker-head h2 { font-size: 1.55rem; margin-bottom: .25rem }
+.picker-list { display: grid; gap: .6rem; margin: .85rem 0 1rem }
+.picker-card {
+  display: flex; align-items: center; justify-content: space-between; gap: .75rem; width: 100%;
+  text-align: left; padding: .85rem 1rem; border-radius: .65rem;
+  background: #14151d; border: 1px solid var(--line); color: var(--text); font-weight: 600;
+}
+.picker-card:hover { border-color: var(--gold); background: #23201b; filter: none }
+.picker-card b { display: block; font-size: 1.02rem; color: var(--text) }
+.picker-card small { display: block; font-size: .82rem; font-weight: 450; color: var(--muted); margin-top: .12rem }
+.picker-card-arrow { color: var(--gold); font-size: 1.1rem; flex: none }
+.picker-foot { margin-top: 1rem; padding-top: .8rem; border-top: 1px solid var(--line); display: flex; justify-content: flex-start }
+.add-char-panel { padding: .45rem .2rem .2rem; display: grid; gap: .5rem }
+.add-char-panel select { width: 100%; background: #13141b; border: 1px solid var(--line); border-radius: .45rem; color: var(--text); padding: .5rem .6rem; font-size: .88rem }
+.add-char-panel button[type=submit] { margin-top: .35rem; width: 100%; padding: .48rem .7rem; font-size: .86rem }
+.add-char-tabs { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: .48rem; overflow: hidden; background: #13141b }
+.add-char-tabs button { margin: 0; padding: .38rem .4rem; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: .8rem; font-weight: 650 }
+.add-char-tabs button[aria-pressed=true] { background: var(--gold); color: var(--gold-dark) }
+.header-badges { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin-top: .45rem }
+.header-badges .readonly-banner { margin-top: 0 }
+.header-badges button { padding: .28rem .65rem; font-size: .82rem }
 .header { margin-bottom: 1.4rem }
 .header p, .meta { color: var(--muted); margin: .45rem 0 0 }
 .header-line { display: flex; justify-content: space-between; align-items: end; gap: .8rem; flex-wrap: wrap }
@@ -343,6 +365,41 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 </form>
 </details>
 </div>
+<div id="char-picker" hidden>
+<div class="lang-row">
+<h1><span class="brand"><img src="/brand.png" alt="" width="38" height="38"><span>Mordenkainen<em>.ai</em></span></span></h1>
+<div class="lang-switch" role="group" aria-label="Language"><button type="button" data-lang="it">IT</button><button type="button" data-lang="en">EN</button></div>
+</div>
+<div class="picker-head">
+<h2 data-i18n="pickerTitle">Choose your character</h2>
+<p class="meta" id="picker-campaign-name">—</p>
+</div>
+<p id="picker-error" role="status"></p>
+<div id="picker-list" class="picker-list"></div>
+<details id="picker-add-box" class="new-campaign-box">
+<summary data-i18n="addCharacter">+ Add character</summary>
+<div class="add-char-panel" style="padding-top:.65rem">
+<div class="add-char-tabs" role="group">
+<button type="button" id="picker-tab-new" aria-pressed="true" data-i18n="addCharNewTab">New character</button>
+<button type="button" id="picker-tab-existing" aria-pressed="false" data-i18n="addCharExistingTab">Existing character</button>
+</div>
+<form id="picker-new-form">
+<label for="picker-new-name" data-i18n="characterName">Character name</label>
+<input id="picker-new-name" maxlength="100" required>
+<button type="submit" data-i18n="createAndEnter">Create & enter</button>
+</form>
+<form id="picker-existing-form" hidden>
+<label for="picker-existing-select" data-i18n="existingCharLabel">Available characters</label>
+<select id="picker-existing-select"></select>
+<p id="picker-existing-empty" class="model-msg" hidden data-i18n="noExistingChars">No archived characters available.</p>
+<button type="submit" id="picker-existing-submit" data-i18n="attachAndEnter">Add & enter</button>
+</form>
+</div>
+</details>
+<div class="picker-foot">
+<button type="button" class="secondary" id="picker-logout" data-i18n="backToLogin">← Switch campaign</button>
+</div>
+</div>
 <div id="workspace" class="shell" hidden>
 <header class="topbar">
 <button type="button" id="menu-toggle" class="icon-btn" aria-expanded="false" aria-controls="nav-drawer" data-i18n-title="menuOpenLabel" aria-label="Open menu" title="Open menu">
@@ -366,6 +423,7 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 <span id="sidebar-campaign-name" class="campaign-name">—</span>
 <div style="display:flex;align-items:center;justify-content:space-between;gap:.4rem">
 <span id="sidebar-role-badge" class="role-badge">—</span>
+<small id="sidebar-player-char" class="nav-item-sub" hidden></small>
 </div>
 <button type="button" class="secondary" id="logout-btn" data-i18n="switchModeBtn">Switch campaign / mode</button>
 </div>
@@ -380,10 +438,22 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 <div class="nav-sub">
 <div id="nav-characters"></div>
 <button class="secondary nav-sub-action" id="add-toggle" type="button" data-i18n="addCharacter">+ Add character</button>
-<form id="new-character" hidden>
+<div id="add-char-panel" class="add-char-panel" hidden>
+<div class="add-char-tabs" role="group">
+<button type="button" id="drawer-tab-new" aria-pressed="true" data-i18n="addCharNewTab">New</button>
+<button type="button" id="drawer-tab-existing" aria-pressed="false" data-i18n="addCharExistingTab">Existing</button>
+</div>
+<form id="new-character">
 <label for="new-name" data-i18n="characterName">Character name</label><input id="new-name" maxlength="100" required>
 <button type="submit" data-i18n="createSheet">Create sheet</button>
 </form>
+<form id="attach-character" hidden>
+<label for="attach-select" data-i18n="existingCharLabel">Available characters</label>
+<select id="attach-select"></select>
+<p id="attach-empty" class="model-msg" hidden data-i18n="noExistingChars">No archived characters available.</p>
+<button type="submit" id="attach-submit" data-i18n="attachCharBtn">Add to campaign</button>
+</form>
+</div>
 </div>
 </details>
 <div id="nav-model-sep" class="nav-sep" hidden></div>
@@ -467,6 +537,14 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 <p class="meta" data-i18n="dmConsoleSubtitle">Manage private DM documents (hidden from players), public handouts, house rules, and campaign PINs.</p>
 </header>
 <div class="dm-grid">
+<section class="panel">
+<h2 data-i18n="dmCharsTitle">Campaign characters</h2>
+<p class="meta" data-i18n="dmCharsSubtitle">Removing a character detaches it from this campaign without deleting its sheet. You can re-add it anytime.</p>
+<h3 style="margin-top:.85rem" data-i18n="dmActiveCharsHeading">In this campaign</h3>
+<div id="dm-active-chars" class="doc-list"></div>
+<h3 style="margin-top:1rem" data-i18n="dmArchivedCharsHeading">Archived / available characters</h3>
+<div id="dm-archived-chars" class="doc-list"></div>
+</section>
 <section class="panel">
 <h2 data-i18n="campaignDocsTitle">Campaign documents</h2>
 <form id="dm-upload-form">
@@ -558,7 +636,7 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 </section>
 </div>
 <div id="character" hidden>
-<header class="header"><h1 id="character-name"></h1><p id="character-class"></p><div id="sheet-readonly-badge" class="readonly-banner" hidden data-i18n="dmReadOnlyBadge">Master view · Read-only</div></header>
+<header class="header"><h1 id="character-name"></h1><p id="character-class"></p><div class="header-badges"><div id="sheet-readonly-badge" class="readonly-banner" hidden data-i18n="dmReadOnlyBadge">Master view · Read-only</div><button type="button" id="dm-remove-char-btn" class="secondary danger-btn" hidden data-i18n="removeFromCampaignBtn">Remove from campaign</button></div></header>
 
 <div class="character-layout" id="character-layout">
 <div>
@@ -698,6 +776,18 @@ const I18N = {
     notesMatchesCount: (n, tot) => n === 1 ? `1 matching session (of ${tot})` : `${n} matching sessions (of ${tot})`,
     notesNoMatches: q => `No session matches “${q}”.`,
     languageLabel: 'Language',
+    pickerTitle: 'Choose your character',
+    pickerEmpty: 'No characters in this campaign yet. Add one below to begin.',
+    addCharNewTab: 'New', addCharExistingTab: 'Existing',
+    existingCharLabel: 'Available characters', noExistingChars: 'No archived characters available.',
+    createAndEnter: 'Create & enter', attachAndEnter: 'Add & enter', attachCharBtn: 'Add to campaign',
+    backToLogin: '← Switch campaign',
+    dmCharsTitle: 'Campaign characters',
+    dmCharsSubtitle: 'Removing a character detaches it from this campaign without deleting its sheet. You can re-add it anytime.',
+    dmActiveCharsHeading: 'In this campaign', dmArchivedCharsHeading: 'Archived / available characters',
+    removeFromCampaignBtn: 'Remove from campaign', reattachBtn: 'Add back',
+    noActiveChars: 'No characters in this campaign yet.',
+    confirmRemoveChar: name => `Remove "${name}" from this campaign? The character sheet will NOT be deleted and will stay available under Existing characters.`,
   },
   it: {
     pinLabel: 'PIN della campagna', signIn: 'Entra',
@@ -774,6 +864,18 @@ const I18N = {
     notesMatchesCount: (n, tot) => n === 1 ? `1 sessione trovata (su ${tot})` : `${n} sessioni trovate (su ${tot})`,
     notesNoMatches: q => `Nessuna sessione contiene “${q}”.`,
     languageLabel: 'Lingua',
+    pickerTitle: 'Scegli il tuo personaggio',
+    pickerEmpty: 'Nessun personaggio in questa campagna. Aggiungine uno qui sotto per iniziare.',
+    addCharNewTab: 'Nuovo', addCharExistingTab: 'Esistente',
+    existingCharLabel: 'Personaggi esistenti disponibili', noExistingChars: 'Nessun personaggio archiviato disponibile.',
+    createAndEnter: 'Crea ed entra', attachAndEnter: 'Aggiungi ed entra', attachCharBtn: 'Aggiungi alla campagna',
+    backToLogin: '← Cambia campagna',
+    dmCharsTitle: 'Personaggi della campagna',
+    dmCharsSubtitle: 'Rimuovere un personaggio lo stacca dalla campagna senza cancellare la scheda: potrai riaggiungerlo in qualsiasi momento.',
+    dmActiveCharsHeading: 'In questa campagna', dmArchivedCharsHeading: 'Personaggi rimossi / disponibili',
+    removeFromCampaignBtn: 'Rimuovi dalla campagna', reattachBtn: 'Riaggiungi',
+    noActiveChars: 'Nessun personaggio in questa campagna.',
+    confirmRemoveChar: name => `Rimuovere "${name}" da questa campagna? La scheda NON verrà eliminata e resterà disponibile tra i personaggi esistenti.`,
   },
 };
 const IT_FIELDS = {
@@ -874,6 +976,10 @@ function applyLanguage() {
     btn.setAttribute('aria-pressed', String(btn.dataset.lang === lang));
   }
   if (state) {
+    if (state.needs_character_selection) {
+      renderCharPicker();
+      return;
+    }
     el('index-status').textContent = dict.noManuals;
     renderRoleChrome();
     renderMenu();
@@ -948,6 +1054,7 @@ function signOut(clearHash = true) {
   el('sheet-chat').replaceChildren();
   sessionStorage.removeItem('mordenkainen-token');
   el('workspace').hidden = true;
+  el('char-picker').hidden = true;
   el('login').hidden = false;
   el('pin').value = '';
   if (clearHash) location.hash = '';
@@ -958,11 +1065,13 @@ async function run(action, message = '') {
   busy = true;
   el('status').textContent = message;
   el('login-error').textContent = '';
+  el('picker-error').textContent = '';
   try {
     await action();
     el('status').textContent = '';
   } catch (error) {
-    (el('workspace').hidden ? el('login-error') : el('status')).textContent = error.message;
+    const target = !el('login').hidden ? el('login-error') : (!el('char-picker').hidden ? el('picker-error') : el('status'));
+    target.textContent = error.message;
   } finally {
     busy = false;
   }
@@ -1025,16 +1134,21 @@ function renderRoleChrome() {
   el('dm-link').hidden = !dm;
   el('nav-model-sep').hidden = !dm;
   el('model-link').hidden = !dm;
-  el('add-toggle').hidden = dm;
-  if (dm) el('new-character').hidden = true;
+  el('add-toggle').hidden = !dm;
+  if (!dm) el('add-char-panel').hidden = true;
+  const playerChar = !dm && state.characters[0] ? state.characters[0].fields.name : '';
+  el('sidebar-player-char').textContent = playerChar;
+  el('sidebar-player-char').hidden = !playerChar;
   el('general-link').textContent = dict.navChatbot;
   el('general-heading').textContent = dm ? dict.dmAssistantTitle : dict.generalTitle;
   el('dm-chat-hint').hidden = !dm;
   el('sheet-readonly-badge').hidden = !dm;
+  el('dm-remove-char-btn').hidden = !dm;
   el('sheet-chat-panel').hidden = dm;
   if (dm && sheetEditMode) resetSheetEditState();
   el('character-layout').style.gridTemplateColumns = dm ? 'minmax(0, 1fr)' : '';
   updateSheetEditControls();
+  if (dm) populateUnassignedSelect(el('attach-select'), el('attach-empty'), el('attach-submit'));
 }
 function renderMenu() {
   const view = routeView();
@@ -1791,8 +1905,113 @@ function renderDocBucket(container, docs) {
     return row;
   }));
 }
+function populateUnassignedSelect(selectEl, emptyEl, submitEl) {
+  const pool = state?.unassigned_characters || [];
+  if (!pool.length) {
+    selectEl.hidden = true;
+    emptyEl.hidden = false;
+    submitEl.disabled = true;
+    selectEl.replaceChildren();
+    return;
+  }
+  const prev = selectEl.value;
+  selectEl.hidden = false;
+  emptyEl.hidden = true;
+  submitEl.disabled = false;
+  selectEl.replaceChildren(...pool.map(c => {
+    const bits = [c.name, [c.class_name, c.level].filter(Boolean).join(' '), c.ancestry].filter(Boolean);
+    const opt = make('option', bits.join(' · '));
+    opt.value = String(c.id);
+    return opt;
+  }));
+  if (prev && pool.some(c => String(c.id) === prev)) selectEl.value = prev;
+}
+function renderCharPicker() {
+  if (!state) return;
+  const dict = t();
+  el('picker-campaign-name').textContent = state.campaign?.name || '—';
+  const chars = state.picker_characters || [];
+  const list = el('picker-list');
+  if (!chars.length) {
+    list.replaceChildren(make('p', dict.pickerEmpty, 'meta'));
+    el('picker-add-box').open = true;
+  } else {
+    list.replaceChildren(...chars.map(c => {
+      const btn = make('button', undefined, 'picker-card');
+      btn.type = 'button';
+      const info = make('div');
+      info.append(make('b', c.name));
+      const sub = [c.class_name, c.level ? `${dict.level} ${c.level}` : '', c.subclass, c.ancestry].filter(Boolean).join(' · ');
+      if (sub) info.append(make('small', sub));
+      btn.append(info, make('span', '→', 'picker-card-arrow'));
+      btn.onclick = () => run(async () => {
+        const res = await api('select-character', {character_id: c.id});
+        authToken = res.token;
+        sessionStorage.setItem('mordenkainen-token', authToken);
+        location.hash = '#character-' + res.character_id;
+        await refresh(true);
+      });
+      return btn;
+    }));
+  }
+  populateUnassignedSelect(el('picker-existing-select'), el('picker-existing-empty'), el('picker-existing-submit'));
+}
+function detachCharacterFromCampaign(character) {
+  if (!character || !isDm()) return;
+  const name = character.fields?.name || character.name || '';
+  if (!confirm(t().confirmRemoveChar(name))) return;
+  run(async () => {
+    await api('dm/characters/remove', {character_id: character.id});
+    if (routeCharId() === character.id) location.hash = '#dm';
+    await refresh(true);
+  });
+}
+function renderDmCharacters() {
+  const dict = t();
+  const activeBox = el('dm-active-chars');
+  const activeChars = state.characters || [];
+  if (!activeChars.length) {
+    activeBox.replaceChildren(make('p', dict.noActiveChars, 'meta'));
+  } else {
+    activeBox.replaceChildren(...activeChars.map(c => {
+      const f = c.fields;
+      const row = make('div', undefined, 'doc-item');
+      const info = make('div');
+      info.append(make('strong', f.name));
+      const meta = [f.class_name && `${f.class_name} ${f.level}`, f.ancestry, `${dict.hp} ${f.hp}/${f.max_hp}`].filter(Boolean).join(' · ');
+      if (meta) info.append(make('small', meta));
+      const btn = make('button', dict.removeFromCampaignBtn, 'secondary danger-btn');
+      btn.type = 'button';
+      btn.onclick = () => detachCharacterFromCampaign(c);
+      row.append(info, btn);
+      return row;
+    }));
+  }
+  const archBox = el('dm-archived-chars');
+  const archived = state.unassigned_characters || [];
+  if (!archived.length) {
+    archBox.replaceChildren(make('p', dict.noExistingChars, 'meta'));
+  } else {
+    archBox.replaceChildren(...archived.map(c => {
+      const row = make('div', undefined, 'doc-item');
+      const info = make('div');
+      info.append(make('strong', c.name));
+      const meta = [c.class_name && `${c.class_name} ${c.level}`, c.ancestry].filter(Boolean).join(' · ');
+      if (meta) info.append(make('small', meta));
+      const btn = make('button', dict.reattachBtn, 'secondary');
+      btn.type = 'button';
+      btn.onclick = () => run(async () => {
+        await api('characters/attach', {character_id: c.id});
+        await refresh(true);
+      });
+      row.append(info, btn);
+      return row;
+    }));
+  }
+}
 function renderDmConsole(forceForm = false) {
   if (!state || !isDm()) return;
+  renderDmCharacters();
   const docs = state.dm_documents || [];
   renderDocBucket(el('dm-secret-docs'), docs.filter(d => d.visibility === 'dm'));
   renderDocBucket(el('dm-public-docs'), docs.filter(d => d.visibility === 'public'));
@@ -1809,6 +2028,10 @@ function renderRoute(force = false) {
   const character = active();
   if ((view === 'dm' || view === 'model') && !isDm()) {
     location.hash = '#questions';
+    return;
+  }
+  if (!isDm() && routeCharId() && !character) {
+    location.hash = state.character_id ? ('#character-' + state.character_id) : '#questions';
     return;
   }
   if (force || renderedId !== character?.id) {
@@ -1924,13 +2147,28 @@ function syncModelForm(force = false) {
 async function refresh(force = false) {
   const next = await api('state');
   const changed = !state
+    || Boolean(state.needs_character_selection) !== Boolean(next.needs_character_selection)
+    || state.character_id !== next.character_id
     || JSON.stringify(state.characters) !== JSON.stringify(next.characters)
+    || JSON.stringify(state.picker_characters) !== JSON.stringify(next.picker_characters)
+    || JSON.stringify(state.unassigned_characters) !== JSON.stringify(next.unassigned_characters)
     || JSON.stringify(state.sessions) !== JSON.stringify(next.sessions)
     || JSON.stringify(state.dm_documents) !== JSON.stringify(next.dm_documents)
     || state.campaign?.name !== next.campaign?.name
     || state.passages !== next.passages;
   const modelChanged = !state || JSON.stringify(state.model_config) !== JSON.stringify(next.model_config);
   state = next;
+  sessionStorage.setItem('mordenkainen-token', authToken);
+  if (next.needs_character_selection) {
+    el('login').hidden = true;
+    el('workspace').hidden = true;
+    el('char-picker').hidden = false;
+    if (changed || force) renderCharPicker();
+    return;
+  }
+  el('login').hidden = true;
+  el('char-picker').hidden = true;
+  el('workspace').hidden = false;
   el('index-status').hidden = Boolean(next.passages);
   el('index-status').textContent = t().noManuals;
   if (modelChanged || force) syncModelForm(force);
@@ -1948,9 +2186,6 @@ async function refresh(force = false) {
       updateSheetEditControls();
     }
   }
-  sessionStorage.setItem('mordenkainen-token', authToken);
-  el('login').hidden = true;
-  el('workspace').hidden = false;
 }
 let messageNumber = 0;
 function inlineMarkdown(parent, content, citations) {
@@ -2126,6 +2361,52 @@ el('create-campaign-form').onsubmit = event => {
   });
 };
 el('logout-btn').onclick = () => signOut(true);
+el('picker-logout').onclick = () => signOut(true);
+el('dm-remove-char-btn').onclick = () => detachCharacterFromCampaign(active());
+function setAddCharTab(prefix, mode) {
+  const isNew = mode !== 'existing';
+  el(`${prefix}-tab-new`).setAttribute('aria-pressed', String(isNew));
+  el(`${prefix}-tab-existing`).setAttribute('aria-pressed', String(!isNew));
+  el(prefix === 'picker' ? 'picker-new-form' : 'new-character').hidden = !isNew;
+  el(prefix === 'picker' ? 'picker-existing-form' : 'attach-character').hidden = isNew;
+}
+el('picker-tab-new').onclick = () => setAddCharTab('picker', 'new');
+el('picker-tab-existing').onclick = () => {
+  setAddCharTab('picker', 'existing');
+  populateUnassignedSelect(el('picker-existing-select'), el('picker-existing-empty'), el('picker-existing-submit'));
+};
+el('drawer-tab-new').onclick = () => setAddCharTab('drawer', 'new');
+el('drawer-tab-existing').onclick = () => {
+  setAddCharTab('drawer', 'existing');
+  populateUnassignedSelect(el('attach-select'), el('attach-empty'), el('attach-submit'));
+};
+el('picker-new-form').onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    const res = await api('characters', {name: el('picker-new-name').value});
+    el('picker-new-name').value = '';
+    if (res.token) {
+      authToken = res.token;
+      sessionStorage.setItem('mordenkainen-token', authToken);
+    }
+    location.hash = '#character-' + res.id;
+    await refresh(true);
+  });
+};
+el('picker-existing-form').onsubmit = event => {
+  event.preventDefault();
+  const cid = Number(el('picker-existing-select').value);
+  if (!cid) return;
+  run(async () => {
+    const res = await api('characters/attach', {character_id: cid});
+    if (res.token) {
+      authToken = res.token;
+      sessionStorage.setItem('mordenkainen-token', authToken);
+    }
+    location.hash = '#character-' + res.id;
+    await refresh(true);
+  });
+};
 el('new-session-toggle').onclick = () => {
   const panel = el('new-session-panel');
   panel.hidden = !panel.hidden;
@@ -2196,13 +2477,30 @@ el('dm-settings-form').onsubmit = event => {
     await refresh(true);
   }, t().saveSettingsBtn + '…');
 };
-el('add-toggle').onclick = () => { el('new-character').hidden = !el('new-character').hidden; };
+el('add-toggle').onclick = () => {
+  const panel = el('add-char-panel');
+  panel.hidden = !panel.hidden;
+  if (!panel.hidden) {
+    populateUnassignedSelect(el('attach-select'), el('attach-empty'), el('attach-submit'));
+  }
+};
 el('new-character').onsubmit = event => {
   event.preventDefault();
   run(async () => {
     const character = await api('characters', {name: el('new-name').value});
     el('new-name').value = '';
-    el('new-character').hidden = true;
+    el('add-char-panel').hidden = true;
+    location.hash = 'character-' + character.id;
+    await refresh(true);
+  });
+};
+el('attach-character').onsubmit = event => {
+  event.preventDefault();
+  const cid = Number(el('attach-select').value);
+  if (!cid) return;
+  run(async () => {
+    const character = await api('characters/attach', {character_id: cid});
+    el('add-char-panel').hidden = true;
     location.hash = 'character-' + character.id;
     await refresh(true);
   });
@@ -2384,7 +2682,10 @@ window.addEventListener('hashchange', () => {
   if (state) renderRoute(true);
 });
 function pollSync() {
-  if (busy || polling || el('workspace').hidden || document.visibilityState !== 'visible') return;
+  if (busy || polling || document.visibilityState !== 'visible') return;
+  const inWorkspace = !el('workspace').hidden;
+  const inPicker = !el('char-picker').hidden && !el('picker-add-box').contains(document.activeElement);
+  if (!inWorkspace && !inPicker) return;
   polling = true;
   refresh().catch(() => {}).finally(() => { polling = false; });
 }
