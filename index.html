@@ -30,23 +30,103 @@ h1, h2 { font-family: Georgia, serif; margin: 0; font-weight: 500; letter-spacin
 h1 { font-size: clamp(2.1rem, 4vw, 3.8rem); line-height: 1.08 }
 h2 { font-size: 1.36rem }
 p { margin: .5rem 0 1rem }
-.brand { display: flex; align-items: center; gap: .6rem; color: var(--text); font: 500 clamp(1.05rem,2vw,1.42rem) Georgia, serif; white-space: nowrap }
-.brand img { width: 2.4rem; height: 2.4rem; object-fit: contain }
+.brand { display: flex; align-items: center; gap: .55rem; color: var(--text); font: 500 clamp(1.08rem,2vw,1.38rem) Georgia, serif; white-space: nowrap; text-decoration: none }
+.brand img { width: 2.1rem; height: 2.1rem; object-fit: contain; flex: none }
 .brand em { color: var(--gold); font-style: normal }
-.shell { display: grid; grid-template-columns: clamp(13.75rem, var(--sidebar-w), 45vw) 6px minmax(0, 1fr); min-height: 100vh }
-.sidebar { position: sticky; top: 0; height: 100vh; overflow: auto; padding: 1.25rem 1rem; background: var(--side); border-right: 1px solid var(--line); min-width: 0 }
-.sidebar-resizer { position: sticky; top: 0; height: 100vh; cursor: col-resize; touch-action: none; background: transparent; transition: background .15s }
-.sidebar-resizer:hover, body.resizing .sidebar-resizer { background: rgba(239, 199, 131, .35) }
-body.resizing { cursor: col-resize; user-select: none }
-.sidebar .brand { margin: .3rem .1rem 2rem }
-.sidebar a { display: flex; align-items: center; text-decoration: none; padding: .58rem .7rem; border-radius: .5rem; border: 1px solid transparent; color: var(--muted) }
-.sidebar a:hover { color: var(--text); background: var(--raised) }
-.sidebar a[aria-current=page] { color: var(--gold); border-color: #514430; background: #2b261f }
-.sidebar h3 { margin: 1.45rem .7rem .35rem; font: 680 .72rem/1.4 system-ui; color: var(--muted); text-transform: uppercase; letter-spacing: .13em }
-.sidebar #add-toggle { margin-top: .55rem; width: 100%; text-align: left; font-size: .85rem }
-#new-character { padding: .32rem }
-#new-character button { margin-top: .5rem }
-main { width: 100%; max-width: 103rem; margin-inline: auto; padding: clamp(1rem, 3.4vw, 3.25rem) }
+.shell { display: flex; flex-direction: column; min-height: 100vh }
+.topbar {
+  position: sticky; top: 0; z-index: 40;
+  display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+  min-height: 3.6rem; padding: .48rem clamp(.75rem, 2.2vw, 1.5rem);
+  background: rgba(21, 21, 29, .92); backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
+}
+.topbar-left, .topbar-right { display: flex; align-items: center; gap: .55rem; min-width: 0 }
+.icon-btn {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 2.45rem; height: 2.45rem; padding: 0; border-radius: .55rem;
+  background: transparent; color: var(--text); border: 1px solid var(--line);
+}
+.icon-btn:hover { background: var(--raised); border-color: #4b4c5e; filter: none }
+.topbar-context {
+  display: inline-flex; align-items: center; gap: .45rem; min-width: 0;
+  padding: .24rem .55rem; border-radius: .5rem; background: var(--surface); border: 1px solid var(--line);
+  cursor: pointer; color: var(--text); font-weight: 500;
+}
+.topbar-context:hover { border-color: #514430; background: var(--raised); filter: none }
+.topbar-camp {
+  font-size: .82rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 14rem;
+}
+.drawer-backdrop {
+  position: fixed; inset: 0; z-index: 55; background: rgba(7, 8, 12, .62); backdrop-filter: blur(2px);
+  opacity: 0; pointer-events: none; transition: opacity .2s ease;
+}
+.drawer-backdrop.open { opacity: 1; pointer-events: auto }
+.drawer {
+  position: fixed; top: 0; left: 0; bottom: 0; z-index: 60;
+  width: min(20.5rem, 86vw); max-width: 100vw; overflow-y: auto;
+  background: var(--side); border-right: 1px solid var(--line);
+  padding: .85rem .9rem 1.8rem;
+  transform: translateX(-104%); transition: transform .22s cubic-bezier(.22, 1, .36, 1);
+  box-shadow: 12px 0 36px rgba(0, 0, 0, .48);
+  display: flex; flex-direction: column; gap: .25rem;
+}
+.drawer.open { transform: translateX(0) }
+body.drawer-open { overflow: hidden }
+.drawer-head {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  padding: .15rem .2rem .8rem; margin-bottom: .35rem; border-bottom: 1px solid var(--line);
+}
+.drawer-head .brand { font-size: 1.18rem }
+.drawer-head .brand img { width: 1.9rem; height: 1.9rem }
+.nav-item, .nav-toggle > summary {
+  display: flex; align-items: center; justify-content: space-between; gap: .55rem;
+  width: 100%; text-decoration: none; cursor: pointer; user-select: none;
+  padding: .68rem .72rem; border-radius: .55rem; border: 1px solid transparent;
+  font-size: 1.05rem; font-weight: 650; line-height: 1.25; color: var(--text);
+  transition: background .14s ease, color .14s ease, border-color .14s ease;
+}
+.nav-item:hover, .nav-toggle > summary:hover { background: var(--raised) }
+.nav-item[aria-current=page] { color: var(--gold); border-color: #514430; background: #2b261f }
+.nav-toggle > summary { list-style: none }
+.nav-toggle > summary::-webkit-details-marker { display: none }
+.nav-toggle-left { display: flex; align-items: center; gap: .48rem; min-width: 0 }
+.nav-chevron {
+  display: inline-block; width: .85rem; text-align: center; flex: none;
+  font-size: .78rem; color: var(--muted); transition: transform .16s ease;
+}
+.nav-toggle[open] > summary .nav-chevron { transform: rotate(90deg); color: var(--gold) }
+.nav-sub {
+  margin: .18rem 0 .45rem 1.08rem; padding: .2rem 0 .2rem .75rem;
+  border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: .22rem;
+}
+.nav-sub a {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  text-decoration: none; padding: .46rem .62rem; border-radius: .48rem; border: 1px solid transparent;
+  font-size: .92rem; font-weight: 450; color: var(--muted);
+}
+.nav-sub a:hover { color: var(--text); background: var(--raised) }
+.nav-sub a[aria-current=page] { color: var(--gold); border-color: #514430; background: #2b261f; font-weight: 600 }
+.nav-sub a small { font-size: .76rem; color: var(--muted); opacity: .82; flex: none }
+.nav-sub-card {
+  padding: .5rem .62rem; border-radius: .5rem; background: var(--surface); border: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: .45rem;
+}
+.nav-sub-card .campaign-name { font-size: .88rem; font-weight: 600; color: var(--text) }
+.nav-sub-card button { width: 100%; padding: .42rem .65rem; font-size: .84rem; text-align: center }
+.nav-sub-action {
+  margin-top: .2rem; width: 100%; text-align: left; padding: .45rem .62rem;
+  font-size: .86rem; font-weight: 550; color: var(--muted);
+}
+.nav-sub-action:hover { color: var(--text); background: var(--raised); filter: none }
+.nav-item-stack { display: flex; flex-direction: column; gap: .12rem; min-width: 0 }
+.nav-item-sub { font-size: .76rem; font-weight: 450; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.nav-sep { height: 1px; background: var(--line); margin: .45rem .4rem; opacity: .65 }
+#new-character { padding: .35rem .2rem .2rem }
+#new-character label { font-size: .8rem; margin: .2rem 0 .25rem }
+#new-character input { padding: .5rem .65rem; font-size: .9rem }
+#new-character button { margin-top: .45rem; width: 100%; padding: .48rem .7rem; font-size: .86rem }
+main { width: 100%; max-width: 103rem; margin-inline: auto; padding: clamp(.9rem, 2.8vw, 2.5rem) clamp(.85rem, 3vw, 2.75rem) }
 #login { width: min(91%, 29rem); margin: 13vh auto; border: 1px solid var(--line); background: var(--surface); padding: 2rem; border-radius: .85rem }
 #login .brand { margin-bottom: 1.3rem; font-size: 1.75rem }
 #login button { margin-top: .8rem }
@@ -151,15 +231,12 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
   .chat { position: static }
 }
 @media (max-width: 640px) {
-  .shell { display: block }
-  .sidebar-resizer { display: none }
-  .sidebar { position: static; height: auto; padding: .65rem .8rem; border-right: 0; border-bottom: 1px solid var(--line) }
-  .sidebar .brand { margin: 0 0 .45rem }
-  .sidebar a { display: inline-flex; margin-right: .25rem; padding: .35rem .55rem }
-  .sidebar h3 { margin: .6rem .5rem .12rem }
-  .sidebar #add-toggle { width: auto; padding: .34rem .55rem }
+  .topbar-camp { display: none }
+  .brand { font-size: 1.08rem }
+  .brand img { width: 1.85rem; height: 1.85rem }
   dl { grid-template-columns: 1fr 1.2fr }
-  .transcript { max-height: 48vh }
+  .transcript { max-height: 52vh }
+  .model-grid { grid-template-columns: 1fr }
 }
 
 .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0 }
@@ -171,26 +248,24 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 .composer .send-button { font-size:1.35rem; line-height:1 }
 .sheet-chat-title { display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap; margin-bottom:.7rem }
 .lang-row { display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap; margin-bottom:1.1rem }
-.sidebar .brand { margin:0; font-size:1.18rem }
-.sidebar .brand img { width:2rem; height:2rem }
 #login .brand { margin:0; font-size:1.75rem }
 .lang-switch { display:inline-flex; border:1px solid var(--line); border-radius:.5rem; overflow:hidden; background:#13141b; flex:none }
 .lang-switch button { margin:0; padding:.26rem .52rem; border:0; border-radius:0; background:transparent; color:var(--muted); font-size:.78rem; font-weight:700; letter-spacing:.04em }
 .lang-switch button[aria-pressed=true] { background:var(--gold); color:var(--gold-dark) }
-.model-box { margin-top:1.1rem; border:1px solid var(--line); border-radius:.6rem; background:var(--surface); padding:.35rem .65rem }
-.model-box summary { font-size:.82rem; color:var(--text); padding:.35rem 0; word-break:break-word }
-.model-box summary small { display:block; color:var(--gold); font-weight:600; font-size:.74rem; margin-top:.12rem }
-.model-form { display:grid; gap:.5rem; padding:.35rem 0 .45rem }
-.model-form label { margin:0; font-size:.76rem }
-.model-form input, .model-form select { width:100%; background:#13141b; border:1px solid var(--line); border-radius:.45rem; color:var(--text); padding:.42rem .55rem; font-size:.84rem }
-.mode-switch { display:grid; grid-template-columns:1fr 1fr; border:1px solid var(--line); border-radius:.45rem; overflow:hidden; background:#13141b }
-.mode-switch button { margin:0; padding:.34rem .4rem; border:0; border-radius:0; background:transparent; color:var(--muted); font-size:.78rem; font-weight:680 }
+.model-page { max-width: 44rem; margin-inline: auto }
+.model-active-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .7rem .9rem; border-radius: .65rem; background: #14151d; border: 1px solid var(--line); margin-bottom: 1rem; font-size: .9rem }
+.model-active-bar strong { color: var(--gold) }
+.model-form { display:grid; gap:.85rem }
+.model-form label { margin:0 0 .32rem; font-size:.86rem }
+.model-form input, .model-form select { width:100%; background:#13141b; border:1px solid var(--line); border-radius:.5rem; color:var(--text); padding:.62rem .75rem; font-size:.94rem }
+.mode-switch { display:grid; grid-template-columns:1fr 1fr; border:1px solid var(--line); border-radius:.55rem; overflow:hidden; background:#13141b }
+.mode-switch button { margin:0; padding:.58rem .6rem; border:0; border-radius:0; background:transparent; color:var(--muted); font-size:.92rem; font-weight:650 }
 .mode-switch button[aria-pressed=true] { background:var(--gold); color:var(--gold-dark) }
-.model-row { display:flex; gap:.35rem; align-items:center }
+.model-row { display:flex; gap:.45rem; align-items:center }
 .model-row select, .model-row input { flex:1; min-width:0 }
-.model-row button { flex:none; padding:.4rem .55rem; font-size:.82rem }
-.model-grid { display:grid; grid-template-columns:1fr 1fr; gap:.4rem }
-.model-msg { font-size:.76rem; color:var(--muted); margin:0 }
+.model-row button { flex:none; padding:.6rem .8rem; font-size:.95rem }
+.model-grid { display:grid; grid-template-columns:1fr 1fr; gap:.7rem }
+.model-msg { font-size:.86rem; color:var(--muted); margin:0 }
 .model-msg.err { color:var(--danger) }
 .campaign-card { border:1px solid var(--line); border-radius:.6rem; background:var(--surface); padding:.6rem .7rem; margin-bottom:.85rem }
 .campaign-card-top { display:flex; align-items:center; justify-content:space-between; gap:.4rem }
@@ -248,77 +323,64 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 </details>
 </div>
 <div id="workspace" class="shell" hidden>
-<nav class="sidebar" aria-label="Campaign menu">
-<div class="lang-row">
-<span class="brand"><img src="/brand.png" alt="" width="38" height="38"><span>Mordenkainen<em>.ai</em></span></span>
+<header class="topbar">
+<div class="topbar-left">
+<button type="button" id="menu-toggle" class="icon-btn" aria-expanded="false" aria-controls="nav-drawer" data-i18n-title="menuOpenLabel" aria-label="Open menu" title="Open menu">
+<svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+</button>
+<a href="#questions" class="brand"><img src="/brand.png" alt="" width="34" height="34"><span>Mordenkainen<em>.ai</em></span></a>
+</div>
+<div class="topbar-right">
+<button type="button" id="topbar-context" class="topbar-context">
+<span id="topbar-campaign" class="topbar-camp">—</span>
+<span id="topbar-role" class="role-badge">—</span>
+</button>
 <div class="lang-switch" role="group" aria-label="Language"><button type="button" data-lang="it">IT</button><button type="button" data-lang="en">EN</button></div>
 </div>
-<div class="campaign-card">
-<div class="campaign-card-top">
+</header>
+<div id="drawer-backdrop" class="drawer-backdrop" aria-hidden="true"></div>
+<nav id="nav-drawer" class="drawer" aria-label="Campaign menu">
+<div class="drawer-head">
+<a href="#questions" class="brand"><img src="/brand.png" alt="" width="30" height="30"><span>Mordenkainen<em>.ai</em></span></a>
+<button type="button" id="menu-close" class="icon-btn" data-i18n-title="menuCloseLabel" aria-label="Close menu" title="Close menu">
+<svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M4.5 4.5l9 9M13.5 4.5l-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+</button>
+</div>
+<details id="nav-mode-toggle" class="nav-toggle">
+<summary><span class="nav-toggle-left"><span class="nav-chevron" aria-hidden="true">▸</span><span data-i18n="navMode">Mode</span></span><span id="nav-mode-pill" class="role-badge">—</span></summary>
+<div class="nav-sub">
+<div class="nav-sub-card">
 <span id="sidebar-campaign-name" class="campaign-name">—</span>
-</div>
-<div class="campaign-card-actions">
+<div style="display:flex;align-items:center;justify-content:space-between;gap:.4rem">
 <span id="sidebar-role-badge" class="role-badge">—</span>
-<button type="button" class="secondary" id="logout-btn" data-i18n="switchCampaign">Switch</button>
+</div>
+<button type="button" class="secondary" id="logout-btn" data-i18n="switchModeBtn">Switch campaign / mode</button>
 </div>
 </div>
-<a id="general-link" href="#questions" data-i18n="generalTitle">Campaign questions</a>
-<a id="notes-link" href="#notes" data-i18n="notesTitle">Campaign notes</a>
-<a id="dm-link" href="#dm" data-i18n="dmConsoleTitle" hidden>Master console</a>
-<h3 data-i18n="charactersHeading">Characters</h3><div id="nav-characters"></div>
-<button class="secondary" id="add-toggle" type="button" data-i18n="addCharacter">Add character</button>
+</details>
+<div class="nav-sep"></div>
+<a id="general-link" class="nav-item" href="#questions" data-i18n="navChatbot">Chatbot</a>
+<a id="notes-link" class="nav-item" href="#notes" data-i18n="navNotes">Notes</a>
+<a id="dm-link" class="nav-item" href="#dm" data-i18n="navDmConsole" hidden>Master console</a>
+<details id="nav-chars-toggle" class="nav-toggle" open>
+<summary><span class="nav-toggle-left"><span class="nav-chevron" aria-hidden="true">▸</span><span data-i18n="navCharacters">Character sheets</span></span></summary>
+<div class="nav-sub">
+<div id="nav-characters"></div>
+<button class="secondary nav-sub-action" id="add-toggle" type="button" data-i18n="addCharacter">+ Add character</button>
 <form id="new-character" hidden>
 <label for="new-name" data-i18n="characterName">Character name</label><input id="new-name" maxlength="100" required>
 <button type="submit" data-i18n="createSheet">Create sheet</button>
 </form>
-<details id="model-panel" class="model-box">
-<summary><span data-i18n="modelPanelTitle">AI model</span><small id="model-badge">—</small></summary>
-<form id="model-form" class="model-form">
-<div class="mode-switch" role="group" aria-label="Ollama backend">
-<button type="button" id="mode-local" data-mode="local" data-i18n="modeLocal">Local</button>
-<button type="button" id="mode-remote" data-mode="remote" data-i18n="modeRemote">Colab / Remote</button>
 </div>
-<div id="remote-url-wrap" hidden>
-<label for="remote-url" data-i18n="remoteUrlLabel">Colab / Ollama URL</label>
-<div class="model-row">
-<input id="remote-url" type="url" placeholder="https://xxxx.trycloudflare.com">
-<button type="button" class="secondary" id="refresh-models" title="Refresh models">↻</button>
-</div>
-</div>
-<div>
-<label for="model-select" data-i18n="modelLabel">Model</label>
-<div class="model-row">
-<select id="model-select"></select>
-<button type="button" class="secondary" id="refresh-local-models" title="Refresh models">↻</button>
-</div>
-</div>
-<input id="model-custom" type="text" data-i18n-placeholder="customModelPlaceholder" placeholder="Or type model name…" maxlength="200">
-<div class="model-grid">
-<div>
-<label for="model-context" data-i18n="contextLabel">Context</label>
-<select id="model-context">
-<option value="4096">4096</option>
-<option value="8192">8192</option>
-<option value="16384">16384</option>
-<option value="32768">32768</option>
-</select>
-</div>
-<div>
-<label for="model-think" data-i18n="thinkLabel">Thinking</label>
-<select id="model-think">
-<option value="off">off</option>
-<option value="low">low</option>
-<option value="medium">medium</option>
-<option value="high">high</option>
-</select>
-</div>
-</div>
-<button type="submit" data-i18n="applyModel">Apply model</button>
-<p id="model-msg" class="model-msg" role="status"></p>
-</form>
 </details>
+<div class="nav-sep"></div>
+<a id="model-link" class="nav-item" href="#model">
+<span class="nav-item-stack">
+<span data-i18n="navModel">AI model</span>
+<small id="model-badge" class="nav-item-sub">—</small>
+</span>
+</a>
 </nav>
-<div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize · Double-click to reset"></div>
 <main>
 <p id="status" role="status"></p>
 <div id="general">
@@ -416,6 +478,61 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 </section>
 </div>
 </div>
+<div id="model-view" class="view-section model-page" hidden>
+<header class="header">
+<h1 data-i18n="navModel">AI model</h1>
+<p class="meta" data-i18n="modelSubtitle">Choose between your local Ollama server or a remote GPU (e.g. Google Colab), and configure context and thinking.</p>
+</header>
+<section class="panel">
+<div class="model-active-bar">
+<span data-i18n="activeModelLabel">Active now</span>
+<strong id="model-active-summary">—</strong>
+</div>
+<form id="model-form" class="model-form">
+<div class="mode-switch" role="group" aria-label="Ollama backend">
+<button type="button" id="mode-local" data-mode="local" data-i18n="modeLocal">Local</button>
+<button type="button" id="mode-remote" data-mode="remote" data-i18n="modeRemote">Colab / Remote</button>
+</div>
+<div id="remote-url-wrap" hidden>
+<label for="remote-url" data-i18n="remoteUrlLabel">Colab / Ollama URL</label>
+<div class="model-row">
+<input id="remote-url" type="url" placeholder="https://xxxx.trycloudflare.com">
+<button type="button" class="secondary" id="refresh-models" title="Refresh models">↻</button>
+</div>
+</div>
+<div>
+<label for="model-select" data-i18n="modelLabel">Model</label>
+<div class="model-row">
+<select id="model-select"></select>
+<button type="button" class="secondary" id="refresh-local-models" title="Refresh models">↻</button>
+</div>
+</div>
+<input id="model-custom" type="text" data-i18n-placeholder="customModelPlaceholder" placeholder="Or type model name…" maxlength="200">
+<div class="model-grid">
+<div>
+<label for="model-context" data-i18n="contextLabel">Context</label>
+<select id="model-context">
+<option value="4096">4096</option>
+<option value="8192">8192</option>
+<option value="16384">16384</option>
+<option value="32768">32768</option>
+</select>
+</div>
+<div>
+<label for="model-think" data-i18n="thinkLabel">Thinking</label>
+<select id="model-think">
+<option value="off">off</option>
+<option value="low">low</option>
+<option value="medium">medium</option>
+<option value="high">high</option>
+</select>
+</div>
+</div>
+<button type="submit" data-i18n="applyModel">Apply model</button>
+<p id="model-msg" class="model-msg" role="status"></p>
+</form>
+</section>
+</div>
 <div id="character" hidden>
 <header class="header"><h1 id="character-name"></h1><p id="character-class"></p><div id="sheet-readonly-badge" class="readonly-banner" hidden data-i18n="dmReadOnlyBadge">Master view · Read-only</div></header>
 
@@ -471,7 +588,7 @@ const I18N = {
   en: {
     pinLabel: 'Campaign access code', signIn: 'Sign in',
     generalTitle: 'Campaign questions', charactersHeading: 'Characters',
-    addCharacter: 'Add character', characterName: 'Character name', createSheet: 'Create sheet',
+    addCharacter: '+ Add character', characterName: 'Character name', createSheet: 'Create sheet',
     newChat: 'New chat', campaignMessage: 'Campaign message', askPlaceholder: 'Ask your campaign…',
     sendMessage: 'Send message', partyHeading: 'Campaign characters',
     loadingSheet: 'Loading the sheet…', editFields: 'Edit fields',
@@ -532,11 +649,16 @@ const I18N = {
     togglePrepared: 'Prepared spell',
     deathSuccessLabel: n => `Death save success ${n}`,
     deathFailureLabel: n => `Death save failure ${n}`,
+    navMode: 'Mode', navChatbot: 'Chatbot', navNotes: 'Notes', navDmConsole: 'Master console',
+    navCharacters: 'Character sheets', navModel: 'AI model',
+    switchModeBtn: 'Switch campaign / mode',
+    modelSubtitle: 'Choose between your local Ollama server or a remote GPU (e.g. Google Colab), and configure context and thinking.',
+    activeModelLabel: 'Active now', menuOpenLabel: 'Open menu', menuCloseLabel: 'Close menu',
   },
   it: {
     pinLabel: 'PIN della campagna', signIn: 'Entra',
     generalTitle: 'Domande alla campagna', charactersHeading: 'Personaggi',
-    addCharacter: 'Aggiungi personaggio', characterName: 'Nome del personaggio', createSheet: 'Crea scheda',
+    addCharacter: '+ Aggiungi personaggio', characterName: 'Nome del personaggio', createSheet: 'Crea scheda',
     newChat: 'Nuova chat', campaignMessage: 'Messaggio alla campagna', askPlaceholder: 'Chiedi alla campagna…',
     sendMessage: 'Invia messaggio', partyHeading: 'Personaggi della campagna',
     loadingSheet: 'Carico la scheda…', editFields: 'Modifica campi',
@@ -597,6 +719,11 @@ const I18N = {
     togglePrepared: 'Incantesimo preparato',
     deathSuccessLabel: n => `Successo contro morte ${n}`,
     deathFailureLabel: n => `Fallimento contro morte ${n}`,
+    navMode: 'Modalità', navChatbot: 'Chatbot', navNotes: 'Appunti', navDmConsole: 'Console Master',
+    navCharacters: 'Schede personaggi', navModel: 'Modello AI',
+    switchModeBtn: 'Cambia campagna / modalità',
+    modelSubtitle: 'Scegli se usare Ollama in locale oppure una GPU remota (es. Google Colab) e imposta contesto e thinking.',
+    activeModelLabel: 'Attivo ora', menuOpenLabel: 'Apri menù', menuCloseLabel: 'Chiudi menù',
   },
 };
 const IT_GROUPS = {
@@ -684,6 +811,7 @@ const routeCharId = () => Number(location.hash.match(/^#character-(\d+)$/)?.[1])
 const routeView = () => {
   if (location.hash === '#notes') return 'notes';
   if (location.hash === '#dm') return 'dm';
+  if (location.hash === '#model') return 'model';
   if (routeCharId()) return 'character';
   return 'general';
 };
@@ -770,6 +898,7 @@ function signOut(clearHash = true) {
   editing = undefined;
   dirtySessionIds.clear();
   resetSheetEditState();
+  setDrawerOpen(false);
   generalTurns = [];
   turns = [];
   renderedId = undefined;
@@ -802,6 +931,16 @@ function make(tag, text, className) {
   if (className) node.className = className;
   return node;
 }
+function setDrawerOpen(open) {
+  const drawer = el('nav-drawer');
+  const backdrop = el('drawer-backdrop');
+  const toggle = el('menu-toggle');
+  if (!drawer || !backdrop || !toggle) return;
+  drawer.classList.toggle('open', open);
+  backdrop.classList.toggle('open', open);
+  document.body.classList.toggle('drawer-open', open);
+  toggle.setAttribute('aria-expanded', String(open));
+}
 function characterLink(character, card = false) {
   const f = character.fields;
   const link = make('a');
@@ -819,6 +958,9 @@ function characterLink(character, card = false) {
       if (slots.length) bits.push(slots.join(' '));
     }
     link.append(make('small', bits.filter(Boolean).join(' · ')));
+  } else {
+    const tag = [f.class_name, f.level].filter(Boolean).join(' ');
+    if (tag) link.append(make('small', tag));
   }
   if (!card && routeCharId() === character.id) link.setAttribute('aria-current', 'page');
   return link;
@@ -826,14 +968,22 @@ function characterLink(character, card = false) {
 function renderRoleChrome() {
   const dict = t();
   const dm = isDm();
-  el('sidebar-campaign-name').textContent = state.campaign?.name || '—';
-  const badge = el('sidebar-role-badge');
-  badge.textContent = dm ? dict.roleDm : dict.rolePlayer;
-  badge.className = 'role-badge' + (dm ? ' dm' : '');
+  const campName = state.campaign?.name || '—';
+  const roleText = dm ? dict.roleDm : dict.rolePlayer;
+  const roleCls = 'role-badge' + (dm ? ' dm' : '');
+  el('sidebar-campaign-name').textContent = campName;
+  el('topbar-campaign').textContent = campName;
+  for (const id of ['sidebar-role-badge', 'topbar-role', 'nav-mode-pill']) {
+    const node = el(id);
+    if (node) {
+      node.textContent = roleText;
+      node.className = roleCls;
+    }
+  }
   el('dm-link').hidden = !dm;
   el('add-toggle').hidden = dm;
   if (dm) el('new-character').hidden = true;
-  el('general-link').textContent = dm ? dict.dmAssistantTitle : dict.generalTitle;
+  el('general-link').textContent = dict.navChatbot;
   el('general-heading').textContent = dm ? dict.dmAssistantTitle : dict.generalTitle;
   el('dm-chat-hint').hidden = !dm;
   el('sheet-readonly-badge').hidden = !dm;
@@ -848,7 +998,7 @@ function renderMenu() {
   el('nav-characters').replaceChildren(...state.characters.map(character => characterLink(character)));
   el('party').hidden = !state.characters.length;
   el('roster').replaceChildren(...state.characters.map(character => characterLink(character, true)));
-  for (const [id, name] of [['general-link', 'general'], ['notes-link', 'notes'], ['dm-link', 'dm']]) {
+  for (const [id, name] of [['general-link', 'general'], ['notes-link', 'notes'], ['dm-link', 'dm'], ['model-link', 'model']]) {
     if (view === name) el(id).setAttribute('aria-current', 'page');
     else el(id).removeAttribute('aria-current');
   }
@@ -1639,9 +1789,16 @@ function renderRoute(force = false) {
   el('general').hidden = view !== 'general';
   el('notes-view').hidden = view !== 'notes';
   el('dm-view').hidden = view !== 'dm';
+  el('model-view').hidden = view !== 'model';
   el('character').hidden = !character;
   if (view === 'notes') renderSessions();
   if (view === 'dm') renderDmConsole(force);
+  if (view === 'model') {
+    el('model-msg').textContent = '';
+    el('model-msg').classList.remove('err');
+    syncModelForm(true);
+    loadModelsForDraft();
+  }
   if (character) {
     showSheetHeader(character.fields);
     el("sheet-panel").hidden = !state.template_available;
@@ -1654,7 +1811,11 @@ function renderModelBadge() {
   const cfg = state?.model_config;
   if (!cfg) return;
   const modeText = cfg.mode === 'local' ? t().modeLocal : t().modeRemote;
-  el('model-badge').textContent = modeText + ' · ' + cfg.model;
+  const summary = modeText + ' · ' + cfg.model;
+  el('model-badge').textContent = summary;
+  if (el('model-active-summary')) {
+    el('model-active-summary').textContent = `${summary} · ctx ${cfg.context} · think ${cfg.think}`;
+  }
 }
 function populateModelSelect(models, preferred) {
   const select = el('model-select');
@@ -1712,7 +1873,7 @@ function syncModelForm(force = false) {
   const cfg = state?.model_config;
   if (!cfg) return;
   renderModelBadge();
-  if (!force && el('model-panel').open) return;
+  if (!force && routeView() === 'model' && el('model-form').contains(document.activeElement)) return;
   if (cfg.remote_url) el('remote-url').value = cfg.remote_url;
   const ctxStr = String(cfg.context);
   if (![...el('model-context').options].some(o => o.value === ctxStr)) {
@@ -2114,13 +2275,21 @@ document.addEventListener('keydown', event => {
     saveDirectSheet();
   }
 });
-el('model-panel').ontoggle = () => {
-  if (el('model-panel').open) {
-    el('model-msg').textContent = '';
-    el('model-msg').classList.remove('err');
-    loadModelsForDraft();
-  }
+el('menu-toggle').onclick = () => setDrawerOpen(!el('nav-drawer').classList.contains('open'));
+el('menu-close').onclick = () => setDrawerOpen(false);
+el('drawer-backdrop').onclick = () => setDrawerOpen(false);
+el('topbar-context').onclick = () => {
+  el('nav-mode-toggle').open = true;
+  setDrawerOpen(true);
 };
+el('nav-drawer').addEventListener('click', event => {
+  if (event.target.closest('a[href]')) setDrawerOpen(false);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && el('nav-drawer').classList.contains('open')) {
+    setDrawerOpen(false);
+  }
+});
 el('mode-local').onclick = () => {
   if (draftMode !== 'local') el('model-context').value = '8192';
   setDraftMode('local', true);
@@ -2158,7 +2327,10 @@ el('model-form').onsubmit = event => {
     msg.textContent = t().modelApplied;
   });
 };
-window.addEventListener('hashchange', () => { if (state) renderRoute(true); });
+window.addEventListener('hashchange', () => {
+  setDrawerOpen(false);
+  if (state) renderRoute(true);
+});
 function pollSync() {
   if (busy || polling || el('workspace').hidden || document.visibilityState !== 'visible') return;
   polling = true;
@@ -2183,39 +2355,6 @@ function sizeComposer(input) {
   input.style.height = 'auto';
   input.style.height = Math.min(input.scrollHeight, 144) + 'px';
 }
-(function initSidebarResize() {
-  const handle = el('sidebar-resizer');
-  const setWidth = px => {
-    const clamped = Math.max(220, Math.min(480, Math.round(px)));
-    document.documentElement.style.setProperty('--sidebar-w', clamped + 'px');
-    return clamped;
-  };
-  const saved = Number(localStorage.getItem('mordenkainen-sidebar-w'));
-  if (saved >= 220 && saved <= 480) setWidth(saved);
-  let dragging = false;
-  handle.addEventListener('pointerdown', event => {
-    dragging = true;
-    document.body.classList.add('resizing');
-    handle.setPointerCapture(event.pointerId);
-    event.preventDefault();
-  });
-  handle.addEventListener('pointermove', event => {
-    if (!dragging) return;
-    setWidth(event.clientX);
-  });
-  const stop = event => {
-    if (!dragging) return;
-    dragging = false;
-    document.body.classList.remove('resizing');
-    localStorage.setItem('mordenkainen-sidebar-w', String(setWidth(event.clientX)));
-  };
-  handle.addEventListener('pointerup', stop);
-  handle.addEventListener('pointercancel', stop);
-  handle.addEventListener('dblclick', () => {
-    document.documentElement.style.removeProperty('--sidebar-w');
-    localStorage.removeItem('mordenkainen-sidebar-w');
-  });
-})();
 applyLanguage();
 loadCampaignList();
 if (authToken) run(() => refresh(true));
