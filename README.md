@@ -4,8 +4,12 @@ A local-first campaign assistant for D&D tables. Run it on a Windows PC, open it
 
 ## What you can do
 
-- **Ask campaign questions.** Search your own PDFs and house rules with local agentic tools (`search_manuals`, `read_page_text`, `inspect_page_image`) and automatic PDF-page vision for tables when OCR rows are misaligned. Character sheets are consulted automatically when referenced (including follow-up turns).
+- **Multi-campaign & Player / Master separation.** Create multiple campaigns, each with its own Player PIN and Master PIN, character sheets, house rules, and custom documents. Base rulebooks remain shared across campaigns.
+- **Per-session campaign notes (spoiler-free).** Players and the DM can edit session-by-session journal entries directly from the web UI; saved notes are indexed immediately so the assistant remembers campaign history without spoilers.
+- **Master Console & strict anti-spoiler isolation.** Upload `.md`, `.txt`, or `.pdf` files into `public/` (shared) or `dm/` (Master-only). Secret DM files are filtered at the SQL/tool layer so players and the player assistant can never access them. The Master also views all party sheets in read-only mode.
+- **Ask campaign questions.** Search your own PDFs, session notes, and house rules with local agentic tools (`search_manuals`, `read_page_text`, `inspect_page_image`) and automatic PDF-page vision for tables when OCR rows are misaligned.
 - **Manage character sheets.** Create a sheet, edit fields directly, ask questions about your character, trigger a one-click **Long rest**, or update HP/damage/healing/spell slots/hit dice/inventory in natural language with conversational explanations before saving. Open sheets refresh as other players update them.
+- **IT / EN interface & live model switcher.** Switch between Italian and English instantly, resize the sidebar, and switch live between local Ollama models and remote Colab GPUs without restarting the server.
 - **Use a familiar sheet layout.** Supply a compatible blank, three-page D&D 5e (2014) character sheet PDF to render live values on its artwork. The built-in form works immediately without a template.
 
 ## Quick start
@@ -28,10 +32,12 @@ For a shared session on a trusted LAN, run `python app.py --host 0.0.0.0` and op
 
 | Local path | What goes there |
 | --- | --- |
-| `documents/manuals/` | The campaign’s PDF manuals, using the editions and rulebooks your table has chosen. |
-| `documents/house_rules.md` | House rules and GM rulings. Applicable house rules take priority. |
+| `documents/manuals/` | Shared base PDF rulebooks across all campaigns. |
+| `documents/campaigns/<slug>/public/` | Campaign-specific public documents (`.md`, `.txt`, `.pdf`) visible to players and the Master. |
+| `documents/campaigns/<slug>/dm/` | Secret Master-only documents (`.md`, `.txt`, `.pdf`), strictly hidden from players and player AI queries. |
+| `documents/campaigns/<slug>/ocr/` | Optional PaddleOCR checkpoints for scanned campaign PDFs (`python ocr.py --campaign <slug>`). |
 | `documents/templates/character-sheet.pdf` | Optional blank, three-page D&D 5e (2014) template matching the implemented coordinate map. |
-| `documents/ocr/` | Generated per-page OCR checkpoints. |
+| `documents/ocr/` | Generated per-page OCR checkpoints for shared base manuals. |
 
 Add only files you are authorized to use. The repository ships with empty document folders and contains no manuals, character PDFs, campaign database, or credentials.
 
@@ -49,7 +55,8 @@ The first OCR run downloads PaddleOCR models. Set `OCR_LANGUAGE` in `.env` to ma
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DND_ACCESS_CODE` | Generated at startup | Shared web-app access code. |
+| `DND_ACCESS_CODE` | Generated at startup | Initial Player PIN for the default campaign (each campaign stores its own Player and Master PINs). |
+| `DND_DM_CODE` | Generated at startup | Initial Master PIN for the default campaign. |
 | `DND_MODEL` | `qwen3.5:9b` | Model available on your Ollama server. |
 | `DND_CONTEXT` | `8192` | Maximum context configured for inference. |
 | `DND_THINK` | `low` | Reasoning effort (`off`, `low`, `medium`, `high`, `on`). |

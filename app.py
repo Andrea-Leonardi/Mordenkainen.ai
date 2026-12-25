@@ -12,6 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import contextmanager, closing
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -25,8 +26,11 @@ ROOT = Path(__file__).resolve().parent
 load_env(ROOT / ".env")
 DATABASE = ROOT / "campaign.sqlite3"
 DOCUMENTS = ROOT / "documents"
+CAMPAIGNS_DIR = DOCUMENTS / "campaigns"
 RULES = DOCUMENTS / "house_rules.md"
 SHEET_TEMPLATE = DOCUMENTS / "templates" / "character-sheet.pdf"
+ALLOWED_DOC_EXTS = {".md", ".txt", ".pdf"}
+MAX_UPLOAD_BYTES = 45 * 1024 * 1024
 BOUNDS = {
     "level": (1, 20),
     "constitution": (1, 30),
@@ -138,7 +142,57 @@ def update_model_config(data):
     print(f"[config] Ollama: {OLLAMA_URL} | Model: {MODEL} | Context: {CONTEXT} | Think: {THINK}", flush=True)
     return model_config_state()
 PROPOSAL_KEY = secrets.token_bytes(32)
+SESSION_KEY = secrets.token_bytes(32)
 STOP = set("the a an how long does do is are can what when where which for of to in on and from my your please a e o di da dei del della delle degli il lo la le gli i un una quanto quale quali che come con per al alla si posso nel dura cosa se usare usa quando ha è".split())
+
+
+def now_iso():
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def slugify_campaign(name):
+    base = re.sub(r"[^a-z0-9]+", "-", name.casefold()).strip("-") or "campaign"
+    return base[:48]
+
+
+def campaign_paths(slug):
+    root = CAMPAIGNS_DIR / slug
+    paths = {
+        "root": root,
+        "public": root / "public",
+        "dm": root / "dm",
+        "ocr": root / "ocr",
+    }
+    for path in paths.values():
+        path.mkdir(parents=True, exist_ok=True)
+    return paths
+
+
+def sign_session_token(campaign_id, role):
+    payload = f"{int(campaign_id)}:{role}"
+    sig = hmac.digest(SESSION_KEY, payload.encode("ascii"), "sha256").hex()
+    return f"{payload}:{sig}"
+
+
+def verify_session_token(auth_header):
+    if not isinstance(auth_header, str) or not auth_header.startswith("Bearer "):
+        return None
+    raw = auth_header[7:].strip()
+    parts = raw.split(":")
+    if len(parts) != 3 or parts[1] not in ("player", "dm"):
+        return None
+    try:
+        campaign_id = int(parts[0])
+    except ValueError:
+        return None
+    expected = sign_session_token(campaign_id, parts[1])
+    if not hmac.compare_digest(raw.encode("ascii"), expected.encode("ascii")):
+        return None
+    with database() as db:
+        exists = db.execute("SELECT 1 FROM campaigns WHERE id=?", (campaign_id,)).fetchone()
+    if not exists:
+        return None
+    return campaign_id, parts[1]
 
 
 @contextmanager
@@ -154,16 +208,45 @@ def initialize():
             CREATE VIRTUAL TABLE IF NOT EXISTS passages USING fts5(
                 source UNINDEXED, page UNINDEXED, body, tokenize='unicode61 remove_diacritics 2'
             );
+            CREATE VIRTUAL TABLE IF NOT EXISTS campaign_passages USING fts5(
+                campaign_id UNINDEXED, visibility UNINDEXED, source UNINDEXED, page UNINDEXED, body,
+                tokenize='unicode61 remove_diacritics 2'
+            );
             CREATE TABLE IF NOT EXISTS spell_entries (
                 title TEXT NOT NULL, source TEXT NOT NULL, page INTEGER NOT NULL,
                 end_page INTEGER NOT NULL, body TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS campaigns (
+                id INTEGER PRIMARY KEY,
+                slug TEXT NOT NULL UNIQUE,
+                name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                player_pin TEXT NOT NULL,
+                dm_pin TEXT NOT NULL,
+                house_rules TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS campaign_sessions (
+                id INTEGER PRIMARY KEY,
+                campaign_id INTEGER NOT NULL,
+                session_number INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                session_date TEXT NOT NULL DEFAULT '',
+                body TEXT NOT NULL DEFAULT '',
+                version INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS characters (
                 id INTEGER PRIMARY KEY,
-                name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                campaign_id INTEGER NOT NULL DEFAULT 1,
+                name TEXT NOT NULL COLLATE NOCASE,
                 level INTEGER NOT NULL,
                 constitution INTEGER NOT NULL,
-                version INTEGER NOT NULL DEFAULT 0
+                version INTEGER NOT NULL DEFAULT 0,
+                hp INTEGER NOT NULL DEFAULT 20,
+                max_hp INTEGER NOT NULL DEFAULT 20,
+                temp_hp INTEGER NOT NULL DEFAULT 0,
+                profile TEXT NOT NULL DEFAULT '{}',
+                UNIQUE(campaign_id, name)
             );
         """)
         columns = {row["name"] for row in db.execute("PRAGMA table_info(characters)")}
@@ -172,6 +255,382 @@ def initialize():
         for field, default in (("hp", 20), ("max_hp", 20), ("temp_hp", 0)):
             if field not in columns:
                 db.execute(f"ALTER TABLE characters ADD COLUMN {field} INTEGER NOT NULL DEFAULT {default}")
+        if "campaign_id" not in columns:
+            db.execute("ALTER TABLE characters ADD COLUMN campaign_id INTEGER NOT NULL DEFAULT 1")
+        char_sql = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='characters'").fetchone()["sql"]
+        if "UNIQUE(campaign_id, name)" not in (char_sql or ""):
+            db.executescript("""
+                CREATE TABLE characters_migrated (
+                    id INTEGER PRIMARY KEY,
+                    campaign_id INTEGER NOT NULL DEFAULT 1,
+                    name TEXT NOT NULL COLLATE NOCASE,
+                    level INTEGER NOT NULL,
+                    constitution INTEGER NOT NULL,
+                    version INTEGER NOT NULL DEFAULT 0,
+                    hp INTEGER NOT NULL DEFAULT 20,
+                    max_hp INTEGER NOT NULL DEFAULT 20,
+                    temp_hp INTEGER NOT NULL DEFAULT 0,
+                    profile TEXT NOT NULL DEFAULT '{}',
+                    UNIQUE(campaign_id, name)
+                );
+                INSERT INTO characters_migrated(id, campaign_id, name, level, constitution, version, hp, max_hp, temp_hp, profile)
+                SELECT id, campaign_id, name, level, constitution, version, hp, max_hp, temp_hp, profile FROM characters;
+                DROP TABLE characters;
+                ALTER TABLE characters_migrated RENAME TO characters;
+            """)
+        existing_campaigns = db.execute("SELECT id, slug FROM campaigns ORDER BY id").fetchall()
+        if not existing_campaigns:
+            player_pin = (os.getenv("DND_ACCESS_CODE") or "").strip() or secrets.token_urlsafe(6)
+            dm_pin = (os.getenv("DND_DM_CODE") or "").strip() or secrets.token_hex(3)
+            if dm_pin == player_pin:
+                dm_pin = secrets.token_hex(3)
+            legacy_rules = RULES.read_text(encoding="utf-8-sig") if RULES.is_file() else ""
+            db.execute(
+                "INSERT INTO campaigns(id, slug, name, player_pin, dm_pin, house_rules, created_at) VALUES (1, 'default', ?, ?, ?, ?, ?)",
+                ("Campagna Principale", player_pin, dm_pin, legacy_rules[:4000], now_iso()),
+            )
+            campaign_paths("default")
+        else:
+            for row in existing_campaigns:
+                campaign_paths(row["slug"])
+
+
+def get_campaign(campaign_id):
+    with database() as db:
+        row = db.execute("SELECT * FROM campaigns WHERE id=?", (campaign_id,)).fetchone()
+    if row is None:
+        raise ValueError("Campaign not found.")
+    return dict(row)
+
+
+def list_campaigns_public():
+    with database() as db:
+        rows = db.execute("SELECT id, slug, name, created_at FROM campaigns ORDER BY id").fetchall()
+    return [dict(row) for row in rows]
+
+
+def create_campaign(data):
+    name = str(data.get("name") or "").strip()
+    player_pin = str(data.get("player_pin") or "").strip()
+    dm_pin = str(data.get("dm_pin") or "").strip()
+    if not 1 <= len(name) <= 80:
+        raise ValueError("Campaign name must be 1–80 characters.")
+    if not 3 <= len(player_pin) <= 64:
+        raise ValueError("Player PIN must be 3–64 characters.")
+    if not 3 <= len(dm_pin) <= 64:
+        raise ValueError("Master PIN must be 3–64 characters.")
+    if player_pin == dm_pin:
+        raise ValueError("Player PIN and Master PIN must be different.")
+    base_slug = slugify_campaign(name)
+    try:
+        with database() as db:
+            slug = base_slug
+            suffix = 2
+            while db.execute("SELECT 1 FROM campaigns WHERE slug=?", (slug,)).fetchone():
+                slug = f"{base_slug}-{suffix}"
+                suffix += 1
+            cursor = db.execute(
+                "INSERT INTO campaigns(slug, name, player_pin, dm_pin, house_rules, created_at) VALUES (?, ?, ?, ?, '', ?)",
+                (slug, name, player_pin, dm_pin, now_iso()),
+            )
+            cid = cursor.lastrowid
+    except sqlite3.IntegrityError as error:
+        raise ValueError("A campaign with this name already exists.") from error
+    campaign_paths(slug)
+    return {"id": cid, "slug": slug, "name": name}
+
+
+def authenticate_campaign(data):
+    try:
+        campaign_id = int(data.get("campaign_id"))
+    except (ValueError, TypeError) as error:
+        raise ValueError("Select a campaign.") from error
+    pin = str(data.get("pin") or "").strip()
+    if not pin:
+        raise ValueError("Enter the access PIN.")
+    campaign = get_campaign(campaign_id)
+    role = None
+    if hmac.compare_digest(pin.encode("utf-8"), campaign["dm_pin"].encode("utf-8")):
+        role = "dm"
+    elif hmac.compare_digest(pin.encode("utf-8"), campaign["player_pin"].encode("utf-8")):
+        role = "player"
+    if not role:
+        return None
+    return {
+        "token": sign_session_token(campaign["id"], role),
+        "campaign_id": campaign["id"],
+        "campaign_name": campaign["name"],
+        "campaign_slug": campaign["slug"],
+        "role": role,
+    }
+
+
+def update_campaign_settings(campaign_id, data):
+    campaign = get_campaign(campaign_id)
+    name = str(data.get("name", campaign["name"])).strip()
+    house_rules = str(data.get("house_rules", campaign["house_rules"]))
+    player_pin = str(data.get("player_pin") or campaign["player_pin"]).strip()
+    dm_pin = str(data.get("dm_pin") or campaign["dm_pin"]).strip()
+    if not 1 <= len(name) <= 80:
+        raise ValueError("Campaign name must be 1–80 characters.")
+    if len(house_rules) > 4000:
+        raise ValueError("House rules support up to 4,000 characters.")
+    if not 3 <= len(player_pin) <= 64 or not 3 <= len(dm_pin) <= 64:
+        raise ValueError("PINs must be 3–64 characters.")
+    if player_pin == dm_pin:
+        raise ValueError("Player PIN and Master PIN must be different.")
+    try:
+        with database() as db:
+            db.execute(
+                "UPDATE campaigns SET name=?, house_rules=?, player_pin=?, dm_pin=? WHERE id=?",
+                (name, house_rules, player_pin, dm_pin, campaign_id),
+            )
+    except sqlite3.IntegrityError as error:
+        raise ValueError("A campaign with this name already exists.") from error
+    return {"id": campaign_id, "name": name, "house_rules": house_rules, "player_pin": player_pin, "dm_pin": dm_pin}
+
+
+def chunk_text_words(text, step=110, overlap=20):
+    words = " ".join(text.split()).split()
+    chunks = []
+    for start in range(0, len(words), step):
+        passage = " ".join(words[max(0, start - overlap):start + step])
+        if passage:
+            chunks.append(passage)
+    return chunks
+
+
+def reindex_campaign_notes(campaign_id):
+    with database() as db:
+        db.execute("DELETE FROM campaign_passages WHERE campaign_id=? AND visibility='notes'", (campaign_id,))
+        sessions = db.execute(
+            "SELECT session_number, title, session_date, body FROM campaign_sessions WHERE campaign_id=? ORDER BY session_number, id",
+            (campaign_id,),
+        ).fetchall()
+        count = 0
+        for row in sessions:
+            header = f"Session {row['session_number']} ({row['session_date']}): {row['title']}" if row["session_date"] else f"Session {row['session_number']}: {row['title']}"
+            full_text = f"{header}\n{row['body']}".strip()
+            source_label = f"Notes · Session {row['session_number']}: {row['title']}"
+            for chunk in chunk_text_words(full_text, step=120, overlap=20):
+                db.execute(
+                    "INSERT INTO campaign_passages(campaign_id, visibility, source, page, body) VALUES (?, 'notes', ?, ?, ?)",
+                    (campaign_id, source_label, row["session_number"], chunk),
+                )
+                count += 1
+    return count
+
+
+def list_sessions(campaign_id):
+    with database() as db:
+        rows = db.execute(
+            "SELECT id, session_number, title, session_date, body, version, updated_at "
+            "FROM campaign_sessions WHERE campaign_id=? ORDER BY session_number DESC, id DESC",
+            (campaign_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def create_session(campaign_id, data):
+    title = str(data.get("title") or "").strip()
+    body = str(data.get("body") or "")
+    session_date = str(data.get("session_date") or datetime.now().strftime("%Y-%m-%d")).strip()[:20]
+    if not 1 <= len(title) <= 150:
+        raise ValueError("Session title must be 1–150 characters.")
+    if len(body) > 40000:
+        raise ValueError("Session notes can be up to 40,000 characters.")
+    with database() as db:
+        raw_num = data.get("session_number")
+        if raw_num is not None and str(raw_num).strip() != "":
+            session_number = int(raw_num)
+            if not 1 <= session_number <= 9999:
+                raise ValueError("Session number must be between 1 and 9999.")
+        else:
+            last = db.execute(
+                "SELECT COALESCE(MAX(session_number), 0) FROM campaign_sessions WHERE campaign_id=?",
+                (campaign_id,),
+            ).fetchone()[0]
+            session_number = last + 1
+        cursor = db.execute(
+            "INSERT INTO campaign_sessions(campaign_id, session_number, title, session_date, body, version, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, 0, ?)",
+            (campaign_id, session_number, title, session_date, body, now_iso()),
+        )
+        sid = cursor.lastrowid
+        row = db.execute("SELECT * FROM campaign_sessions WHERE id=?", (sid,)).fetchone()
+    reindex_campaign_notes(campaign_id)
+    return dict(row)
+
+
+def save_session(campaign_id, data):
+    try:
+        sid = int(data.get("id"))
+        version = int(data.get("version"))
+        session_number = int(data.get("session_number"))
+    except (ValueError, TypeError) as error:
+        raise ValueError("Invalid session identifier or version.") from error
+    title = str(data.get("title") or "").strip()
+    body = str(data.get("body") or "")
+    session_date = str(data.get("session_date") or "").strip()[:20]
+    if not 1 <= session_number <= 9999:
+        raise ValueError("Session number must be between 1 and 9999.")
+    if not 1 <= len(title) <= 150:
+        raise ValueError("Session title must be 1–150 characters.")
+    if len(body) > 40000:
+        raise ValueError("Session notes can be up to 40,000 characters.")
+    with database() as db:
+        updated = db.execute(
+            "UPDATE campaign_sessions SET session_number=?, title=?, session_date=?, body=?, version=version+1, updated_at=? "
+            "WHERE id=? AND campaign_id=? AND version=?",
+            (session_number, title, session_date, body, now_iso(), sid, campaign_id, version),
+        )
+        if updated.rowcount != 1:
+            raise ValueError("This session was modified by someone else. Reload and try again.")
+        row = db.execute("SELECT * FROM campaign_sessions WHERE id=?", (sid,)).fetchone()
+    reindex_campaign_notes(campaign_id)
+    return dict(row)
+
+
+def delete_session(campaign_id, session_id):
+    try:
+        sid = int(session_id)
+    except (ValueError, TypeError) as error:
+        raise ValueError("Invalid session ID.") from error
+    with database() as db:
+        deleted = db.execute("DELETE FROM campaign_sessions WHERE id=? AND campaign_id=?", (sid, campaign_id))
+        if deleted.rowcount != 1:
+            raise ValueError("Session not found.")
+    reindex_campaign_notes(campaign_id)
+
+
+def sanitize_doc_filename(filename):
+    base = Path(str(filename or "").strip()).name
+    if not base or base in (".", "..") or len(base) > 120:
+        raise ValueError("Invalid filename.")
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", base).strip(" .")
+    ext = Path(cleaned).suffix.lower()
+    if ext not in ALLOWED_DOC_EXTS:
+        raise ValueError("Supported formats: .md, .txt, .pdf.")
+    return cleaned
+
+
+def extract_campaign_pdf_pages(pdf_path, ocr_root):
+    import pymupdf
+
+    ocr_dir = ocr_root / pdf_path.stem
+    pages = []
+    with pymupdf.open(pdf_path) as document:
+        for page in document:
+            number = page.number + 1
+            checkpoint = ocr_dir / f"{number:04}.json"
+            if checkpoint.is_file():
+                blocks = json.loads(checkpoint.read_text(encoding="utf-8"))
+                text = "\n\n".join(b.get("text", "") for b in blocks if b.get("text"))
+            else:
+                text = page.get_text("text") or ""
+            if text.strip():
+                pages.append((number, text))
+    return pages
+
+
+def reindex_campaign_documents(campaign_id):
+    campaign = get_campaign(campaign_id)
+    paths = campaign_paths(campaign["slug"])
+    counts = {"public_files": 0, "dm_files": 0, "passages": 0}
+    with database() as db:
+        db.execute("DELETE FROM campaign_passages WHERE campaign_id=? AND visibility IN ('public', 'dm')", (campaign_id,))
+        for vis in ("public", "dm"):
+            folder = paths[vis]
+            for file_path in sorted(folder.iterdir()):
+                if not file_path.is_file() or file_path.suffix.lower() not in ALLOWED_DOC_EXTS:
+                    continue
+                counts[f"{vis}_files"] += 1
+                ext = file_path.suffix.lower()
+                if ext in (".md", ".txt"):
+                    text = file_path.read_text(encoding="utf-8-sig", errors="replace")
+                    for chunk in chunk_text_words(text, step=110, overlap=20):
+                        db.execute(
+                            "INSERT INTO campaign_passages(campaign_id, visibility, source, page, body) VALUES (?, ?, ?, 0, ?)",
+                            (campaign_id, vis, file_path.name, chunk),
+                        )
+                        counts["passages"] += 1
+                elif ext == ".pdf":
+                    try:
+                        pages = extract_campaign_pdf_pages(file_path, paths["ocr"])
+                    except Exception as error:
+                        print(f"[campaign-index] failed {file_path.name}: {error}", flush=True)
+                        continue
+                    for page_num, text in pages:
+                        for chunk in chunk_text_words(text, step=110, overlap=20):
+                            db.execute(
+                                "INSERT INTO campaign_passages(campaign_id, visibility, source, page, body) VALUES (?, ?, ?, ?, ?)",
+                                (campaign_id, vis, file_path.name, page_num, chunk),
+                            )
+                            counts["passages"] += 1
+    return counts
+
+
+def list_campaign_documents(campaign_id, include_dm=False):
+    campaign = get_campaign(campaign_id)
+    paths = campaign_paths(campaign["slug"])
+    with database() as db:
+        passage_counts = {
+            (row["visibility"], row["source"]): row["c"]
+            for row in db.execute(
+                "SELECT visibility, source, count(*) AS c FROM campaign_passages WHERE campaign_id=? GROUP BY visibility, source",
+                (campaign_id,),
+            )
+        }
+    docs = []
+    visibilities = ("public", "dm") if include_dm else ("public",)
+    for vis in visibilities:
+        for file_path in sorted(paths[vis].iterdir()):
+            if not file_path.is_file() or file_path.suffix.lower() not in ALLOWED_DOC_EXTS:
+                continue
+            docs.append({
+                "name": file_path.name,
+                "visibility": vis,
+                "size_kb": round(file_path.stat().st_size / 1024, 1),
+                "passages": passage_counts.get((vis, file_path.name), 0),
+            })
+    return docs
+
+
+def upload_campaign_document(campaign_id, data):
+    vis = str(data.get("visibility") or "").strip().lower()
+    if vis not in ("public", "dm"):
+        raise ValueError("Visibility must be 'public' or 'dm'.")
+    filename = sanitize_doc_filename(data.get("filename"))
+    content_b64 = data.get("content_b64")
+    if not isinstance(content_b64, str) or not content_b64.strip():
+        raise ValueError("Missing file content.")
+    try:
+        raw = base64.b64decode(content_b64, validate=True)
+    except Exception as error:
+        raise ValueError("Invalid base64 file payload.") from error
+    if not 0 < len(raw) <= MAX_UPLOAD_BYTES:
+        raise ValueError("File is empty or exceeds the 45 MB limit.")
+    campaign = get_campaign(campaign_id)
+    paths = campaign_paths(campaign["slug"])
+    dest = paths[vis] / filename
+    dest.write_bytes(raw)
+    stats = reindex_campaign_documents(campaign_id)
+    return {"filename": filename, "visibility": vis, "size_kb": round(len(raw) / 1024, 1), "indexed": stats}
+
+
+def delete_campaign_document(campaign_id, data):
+    vis = str(data.get("visibility") or "").strip().lower()
+    if vis not in ("public", "dm"):
+        raise ValueError("Visibility must be 'public' or 'dm'.")
+    filename = sanitize_doc_filename(data.get("filename"))
+    campaign = get_campaign(campaign_id)
+    paths = campaign_paths(campaign["slug"])
+    target = paths[vis] / filename
+    if not target.is_file():
+        raise ValueError("Document not found.")
+    target.unlink()
+    stats = reindex_campaign_documents(campaign_id)
+    return {"deleted": filename, "visibility": vis, "indexed": stats}
 
 
 def index_manuals():
@@ -312,31 +771,138 @@ TABLE_INTENT_WORDS = {
 }
 
 
-def retrieve(question, manual=None, limit=6, only_tables=False):
+def available_campaign_documents(campaign_id, role="player"):
+    if not campaign_id:
+        return []
+    return list_campaign_documents(campaign_id, include_dm=(role == "dm"))
+
+
+def resolve_document_entry(name, campaign_id=None, role="player"):
+    """Resolve a manual or campaign document name strictly respecting role visibility."""
+    if not isinstance(name, str) or not name.strip():
+        return None
+    cleaned = re.sub(r"[^a-z0-9]", "", name.casefold())
+    # 1. Shared base manuals
+    for manual_name in available_manuals():
+        stem = Path(manual_name).stem.casefold()
+        if cleaned in (re.sub(r"[^a-z0-9]", "", manual_name.casefold()), re.sub(r"[^a-z0-9]", "", stem)):
+            return {"kind": "manual", "name": manual_name, "path": DOCUMENTS / "manuals" / manual_name, "ocr_root": DOCUMENTS / "ocr", "visibility": "manual"}
+    # 2. Campaign documents (strictly gated by role)
+    if campaign_id:
+        campaign = get_campaign(campaign_id)
+        paths = campaign_paths(campaign["slug"])
+        allowed_vis = ("public", "dm") if role == "dm" else ("public",)
+        for vis in allowed_vis:
+            for file_path in sorted(paths[vis].iterdir()):
+                if not file_path.is_file() or file_path.suffix.lower() not in ALLOWED_DOC_EXTS:
+                    continue
+                stem = file_path.stem.casefold()
+                if cleaned in (re.sub(r"[^a-z0-9]", "", file_path.name.casefold()), re.sub(r"[^a-z0-9]", "", stem)):
+                    return {"kind": "campaign_doc", "name": file_path.name, "path": file_path, "ocr_root": paths["ocr"], "visibility": vis}
+    # 3. Partial match fallback (still respecting role)
+    for manual_name in available_manuals():
+        if cleaned and cleaned in re.sub(r"[^a-z0-9]", "", manual_name.casefold()):
+            return {"kind": "manual", "name": manual_name, "path": DOCUMENTS / "manuals" / manual_name, "ocr_root": DOCUMENTS / "ocr", "visibility": "manual"}
+    if campaign_id:
+        campaign = get_campaign(campaign_id)
+        paths = campaign_paths(campaign["slug"])
+        allowed_vis = ("public", "dm") if role == "dm" else ("public",)
+        for vis in allowed_vis:
+            for file_path in sorted(paths[vis].iterdir()):
+                if not file_path.is_file() or file_path.suffix.lower() not in ALLOWED_DOC_EXTS:
+                    continue
+                if cleaned and cleaned in re.sub(r"[^a-z0-9]", "", file_path.name.casefold()):
+                    return {"kind": "campaign_doc", "name": file_path.name, "path": file_path, "ocr_root": paths["ocr"], "visibility": vis}
+    return None
+
+
+def retrieve_campaign_passages(db, question, campaign_id, role="player", source_filter=None, limit=4):
+    if not campaign_id:
+        return []
     words = re.findall(r"[^\W\d_]+", question.lower())
     words = [word for word in words if word not in STOP and len(word) > 1][:24]
     if not words:
         return []
-    manual_name = resolve_manual_name(manual) if manual else None
     and_query, or_query = fts_queries_for_words(words)
-    titles = list(dict.fromkeys(
-        " ".join(words[start:start + size])
-        for size in (3, 2)
-        for start in range(len(words) - size + 1)
-    )) or words
-    looks_like_title = " OR ".join("(lower(body) || ' ') LIKE ?" for _ in titles)
-    extra_filters = ""
-    extra_params = []
-    if manual_name:
-        extra_filters += " AND source = ?"
-        extra_params.append(manual_name)
-    if only_tables:
-        extra_filters += f" AND {TABLE_SQL}"
+    vis_sql = " AND visibility IN ('notes', 'public', 'dm')" if role == "dm" else " AND visibility IN ('notes', 'public')"
+    src_sql = " AND source = ?" if source_filter else ""
+    base_params = [campaign_id] + ([source_filter] if source_filter else [])
+    rows = []
+    seen_rowids = set()
+    for q in (and_query, or_query):
+        if not q:
+            continue
+        fetched = db.execute(f"""
+            SELECT rowid, visibility, source, page, body
+            FROM campaign_passages
+            WHERE campaign_passages MATCH ? AND campaign_id = ?{vis_sql}{src_sql}
+            ORDER BY bm25(campaign_passages)
+            LIMIT 12
+        """, (q, *base_params)).fetchall()
+        for row in fetched:
+            if row["rowid"] not in seen_rowids:
+                rows.append(row)
+                seen_rowids.add(row["rowid"])
+    found = []
+    seen_keys = set()
+    for row in rows:
+        key = (row["visibility"], row["source"], row["page"], row["body"])
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        prefix = "[DM] " if row["visibility"] == "dm" else ""
+        found.append({
+            "source": prefix + row["source"],
+            "raw_source": row["source"],
+            "page": row["page"],
+            "body": clean_passage_text(row["body"]),
+            "has_table": has_html_table(row["body"]),
+            "visibility": row["visibility"],
+        })
+        if len(found) == limit:
+            break
+    return found
 
-    wants_table = only_tables or any(word in TABLE_INTENT_WORDS for word in words)
-    entity_words = [word for word in words if word not in TABLE_INTENT_WORDS and len(word) > 2]
+
+def retrieve(question, manual=None, limit=6, only_tables=False, campaign_id=None, role="player", scope="all"):
+    words = re.findall(r"[^\W\d_]+", question.lower())
+    words = [word for word in words if word not in STOP and len(word) > 1][:24]
+    if not words:
+        return []
+    resolved = resolve_document_entry(manual, campaign_id=campaign_id, role=role) if manual else None
+    if manual and not resolved:
+        return []
+    manual_name = resolved["name"] if resolved and resolved["kind"] == "manual" else None
+    campaign_doc_name = resolved["name"] if resolved and resolved["kind"] == "campaign_doc" else None
 
     with database() as db:
+        campaign_hits = []
+        if campaign_id and not only_tables and scope in ("all", "campaign") and not manual_name:
+            camp_limit = limit if (scope == "campaign" or campaign_doc_name) else min(4, max(2, limit // 2))
+            campaign_hits = retrieve_campaign_passages(
+                db, question, campaign_id, role=role, source_filter=campaign_doc_name, limit=camp_limit,
+            )
+        if scope == "campaign" or campaign_doc_name:
+            return campaign_hits[:limit]
+
+        and_query, or_query = fts_queries_for_words(words)
+        titles = list(dict.fromkeys(
+            " ".join(words[start:start + size])
+            for size in (3, 2)
+            for start in range(len(words) - size + 1)
+        )) or words
+        looks_like_title = " OR ".join("(lower(body) || ' ') LIKE ?" for _ in titles)
+        extra_filters = ""
+        extra_params = []
+        if manual_name:
+            extra_filters += " AND source = ?"
+            extra_params.append(manual_name)
+        if only_tables:
+            extra_filters += f" AND {TABLE_SQL}"
+
+        wants_table = only_tables or any(word in TABLE_INTENT_WORDS for word in words)
+        entity_words = [word for word in words if word not in TABLE_INTENT_WORDS and len(word) > 2]
+
         rows = []
         seen_rowids = set()
 
@@ -346,8 +912,6 @@ def retrieve(question, manual=None, limit=6, only_tables=False):
                     rows.append(row)
                     seen_rowids.add(row["rowid"])
 
-        # 1. When asking for prices/stats/tables, search the item/entity directly inside table chunks first
-        #    (handles multi-chunk tables where the header 'Costo' is in chunk 1 and the item is in chunk 2).
         if wants_table and entity_words:
             ent_and, ent_or = fts_queries_for_words(entity_words)
             ent_query = ent_and or ent_or
@@ -380,6 +944,7 @@ def retrieve(question, manual=None, limit=6, only_tables=False):
             ORDER BY title_rank, bm25(passages)
             LIMIT 24
         """, (*[title + " %" for title in titles], or_query, *extra_params)).fetchall())
+
         found = []
         if not only_tables:
             plain = " " + normalize_spell_name(question) + " "
@@ -395,10 +960,12 @@ def retrieve(question, manual=None, limit=6, only_tables=False):
                 "end_page": entry["end_page"],
                 "body": clean_passage_text(entry["body"]),
                 "has_table": has_html_table(entry["body"]),
+                "visibility": "manual",
             } for entry in named[:3]]
         canonical_pages = {(entry["source"], entry["page"]) for entry in found}
         seen = set()
         page_counts = {}
+        manual_budget = max(2, limit - min(len(campaign_hits), 2)) if campaign_hits else limit
         for row in rows:
             page_key = (row["source"], row["page"])
             key = (row["source"], row["page"], row["body"])
@@ -419,61 +986,99 @@ def retrieve(question, manual=None, limit=6, only_tables=False):
                 "page": row["page"],
                 "body": clean_passage_text(raw_body),
                 "has_table": has_html_table(raw_body),
+                "visibility": "manual",
             })
-            if len(found) == limit:
+            if len(found) == manual_budget:
                 break
+
+        if campaign_hits:
+            if found and (found[0].get("has_table") or "end_page" in found[0]):
+                combined = [*found[:max(1, limit - len(campaign_hits))], *campaign_hits]
+            else:
+                combined = [*campaign_hits[:3], *found]
+            return combined[:max(limit, len(campaign_hits) + 2)]
     return found
 
 
-def read_manual_page_text(manual, page):
-    manual_name = resolve_manual_name(manual)
-    if not manual_name:
-        raise ValueError(f"Unknown manual: {manual}. Available: {', '.join(available_manuals()) or 'none'}.")
+def read_manual_page_text(manual, page, campaign_id=None, role="player"):
+    # Allow reading a campaign session note directly by passing "notes" / "session" + session_number
+    if campaign_id and isinstance(manual, str) and re.search(r"\b(?:note|notes|appunt|session)", manual.casefold()):
+        with database() as db:
+            row = db.execute(
+                "SELECT session_number, title, session_date, body FROM campaign_sessions WHERE campaign_id=? AND session_number=?",
+                (campaign_id, int(page)),
+            ).fetchone()
+        if row:
+            header = f"Notes · Session {row['session_number']}: {row['title']}"
+            body = f"{header} ({row['session_date']})\n\n{row['body']}" if row["session_date"] else f"{header}\n\n{row['body']}"
+            return {"source": header, "page": row["session_number"], "has_table": False, "body": body}
+
+    entry = resolve_document_entry(manual, campaign_id=campaign_id, role=role)
+    if not entry:
+        avail = available_manuals() + [d["name"] for d in available_campaign_documents(campaign_id, role=role)]
+        raise ValueError(f"Unknown or inaccessible document: {manual}. Available: {', '.join(avail) or 'none'}.")
+    path = entry["path"]
+    if path.suffix.lower() in (".md", ".txt"):
+        if not path.is_file():
+            raise ValueError(f"Document file not found: {entry['name']}.")
+        raw_text = path.read_text(encoding="utf-8-sig", errors="replace")
+        label = ("[DM] " if entry["visibility"] == "dm" else "") + entry["name"]
+        return {"source": label, "page": 0, "has_table": False, "body": raw_text}
+
     if not isinstance(page, int) or page < 1:
         raise ValueError("Invalid page number.")
-    checkpoint = DOCUMENTS / "ocr" / Path(manual_name).stem / f"{page:04}.json"
+    checkpoint = entry["ocr_root"] / path.stem / f"{page:04}.json"
     if checkpoint.is_file():
         blocks = json.loads(checkpoint.read_text(encoding="utf-8"))
         raw_parts = [block.get("text", "") for block in blocks if block.get("text")]
-    else:
+    elif entry["kind"] == "manual":
         with database() as db:
             rows = db.execute(
                 "SELECT body FROM passages WHERE source=? AND page=? ORDER BY rowid",
-                (manual_name, page),
+                (entry["name"], page),
             ).fetchall()
         raw_parts = [row["body"] for row in rows]
+    else:
+        import pymupdf
+        with pymupdf.open(path) as document:
+            if page > len(document):
+                raise ValueError(f"{entry['name']} has only {len(document)} pages.")
+            raw_parts = [document[page - 1].get_text("text") or ""]
     if not raw_parts:
-        raise ValueError(f"No text found for {manual_name}, page {page}.")
+        raise ValueError(f"No text found for {entry['name']}, page {page}.")
     raw_joined = "\n\n".join(raw_parts)
+    label = ("[DM] " if entry["visibility"] == "dm" else "") + entry["name"]
     return {
-        "source": manual_name,
+        "source": label,
         "page": page,
         "has_table": has_html_table(raw_joined),
         "body": clean_passage_text(raw_joined),
     }
 
 
-def render_manual_page_b64(manual, page):
+def render_manual_page_b64(manual, page, campaign_id=None, role="player"):
     import pymupdf
 
-    manual_name = resolve_manual_name(manual)
-    if not manual_name:
-        raise ValueError(f"Unknown manual: {manual}. Available: {', '.join(available_manuals()) or 'none'}.")
+    entry = resolve_document_entry(manual, campaign_id=campaign_id, role=role)
+    if not entry:
+        raise ValueError(f"Unknown or inaccessible PDF: {manual}.")
     if not isinstance(page, int) or page < 1:
         raise ValueError("Invalid page number.")
-    pdf_path = DOCUMENTS / "manuals" / manual_name
-    if not pdf_path.is_file():
-        raise ValueError(f"PDF not found: {manual_name}.")
+    pdf_path = entry["path"]
+    if not pdf_path.is_file() or pdf_path.suffix.lower() != ".pdf":
+        raise ValueError(f"PDF not found: {entry['name']}.")
     with pymupdf.open(pdf_path) as document:
         if page > len(document):
-            raise ValueError(f"{manual_name} has only {len(document)} pages (requested page {page}).")
+            raise ValueError(f"{entry['name']} has only {len(document)} pages (requested page {page}).")
         pdf_page = document[page - 1]
         rect = pdf_page.rect
         scale = min(2.0, 1550.0 / max(rect.width, rect.height, 1.0))
         pix = pdf_page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
         img_bytes = pix.tobytes("jpeg", jpg_quality=88)
+        label = ("[DM] " if entry["visibility"] == "dm" else "") + entry["name"]
         return {
-            "source": manual_name,
+            "source": label,
+            "raw_name": entry["name"],
             "page": page,
             "width": pix.width,
             "height": pix.height,
@@ -568,14 +1173,15 @@ MANUAL_TOOLS = [
         "function": {
             "name": "search_manuals",
             "description": (
-                "Search the indexed campaign PDF manuals using keywords, plurals, or synonyms in the manual's language. "
-                "Returns excerpts with source_id, manual filename, page number, and has_table flag."
+                "Search indexed D&D rulebooks AND allowed campaign notes/documents using keywords, plurals, or synonyms. "
+                "Returns excerpts with source_id, filename/session, page number, and has_table flag."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Search keywords"},
-                    "manual": {"type": "string", "description": "Optional manual PDF filename filter"},
+                    "manual": {"type": "string", "description": "Optional filename filter (rulebook or campaign document)"},
+                    "scope": {"type": "string", "enum": ["all", "manuals", "campaign"], "description": "Search all sources, only base manuals, or only campaign notes/documents"},
                     "limit": {"type": "integer", "description": "Max results (1-8, default 6)"},
                     "only_tables": {
                         "type": "boolean",
@@ -680,9 +1286,11 @@ def question_context(question, history):
     return f"{previous[:400]} {question}"
 
 
-def requested_characters(question, standalone):
+def requested_characters(question, standalone, campaign_id=1):
     with database() as db:
-        roster = [character_data(row) for row in db.execute("SELECT * FROM characters ORDER BY id")]
+        roster = [character_data(row) for row in db.execute(
+            "SELECT * FROM characters WHERE campaign_id=? ORDER BY id", (campaign_id,),
+        )]
     combined = f"{question} {standalone}".casefold()
     requested = []
     for character in roster:
@@ -693,17 +1301,18 @@ def requested_characters(question, standalone):
                 break
     if not requested and re.search(
         r"\b(?:schede? (?:dei |del |di |della )?personaggi[oi]|mia scheda|nostre schede|mio personaggio|"
-        r"personaggi del gruppo|(?:my|our|the party.s) (?:character|sheet|characters|sheets)|character sheets?)\b",
+        r"personaggi del gruppo|party|gruppo|(?:my|our|the party.s) (?:character|sheet|characters|sheets)|character sheets?)\b",
         combined,
     ):
         requested = roster
     return [character_context(character, standalone) for character in requested]
 
 
-def answer(question, history=None):
+def answer(question, history=None, campaign_id=1, role="player"):
     history = [] if history is None else history
+    campaign = get_campaign(campaign_id)
     standalone = question_context(question, history)
-    sources = retrieve(standalone)
+    sources = retrieve(standalone, campaign_id=campaign_id, role=role)
     direct_spell = bool(sources and "end_page" in sources[0])
     focus = ""
     if direct_spell and re.search(r"\b(?:come funziona|cosa fa|what does|how does)\b", question.casefold()):
@@ -728,17 +1337,23 @@ def answer(question, history=None):
                 focus = 'The question is whether a creature trying to move unnoticed still uses normal Stealth. Explain that this spell provides no automatic stealth and that the ordinary rules apply if the target tries not to be noticed. Treat noticing the cast or its components as a separate question. Do not discuss the target save unless asked.'
             else:
                 sources = [*sources[:1], item, *(entry for entry in sources[1:] if entry != item)][:6]
-    rules = RULES.read_text(encoding="utf-8-sig") if RULES.is_file() else ""
-    if len(rules) > 4000:
-        raise ValueError("house_rules.md supports up to 4,000 characters in this version.")
-    characters = requested_characters(question, standalone)
+    rules = campaign.get("house_rules", "")
+    characters = requested_characters(question, standalone, campaign_id=campaign_id)
     conversation_history = history[-24:]
     manuals_ready = passages_available()
-    if not sources and not manuals_ready:
+    sessions = list_sessions(campaign_id)
+    session_index = [
+        f"Session {s['session_number']} ({s['session_date']}): {s['title']}" if s["session_date"]
+        else f"Session {s['session_number']}: {s['title']}"
+        for s in reversed(sessions[:20])
+    ]
+    campaign_docs = available_campaign_documents(campaign_id, role=role)
+    doc_names = [("[DM] " if d["visibility"] == "dm" else "") + d["name"] for d in campaign_docs]
+    if not sources and not manuals_ready and not sessions and not campaign_docs:
         index_status = "The manual index is not ready. Character sheets and house rules are available."
     else:
         index_status = ""
-    if not sources and not rules.strip() and not characters and not manuals_ready:
+    if not sources and not rules.strip() and not characters and not manuals_ready and not sessions and not campaign_docs:
         return {"answer": "No relevant passages found.", "sources": []}
 
     collected_sources = []
@@ -772,11 +1387,12 @@ def answer(question, history=None):
         limit_len = 3500 if "end_page" in item else 2200 if i == 1 else 1500
         is_table = bool(item.get("has_table"))
         auto_visual = False
-        if is_table and i <= 4 and visual_count < 1:
+        raw_doc_name = item.get("raw_source", item["source"])
+        if is_table and i <= 4 and visual_count < 1 and raw_doc_name.lower().endswith(".pdf"):
             try:
-                rendered = render_manual_page_b64(item["source"], item["page"])
+                rendered = render_manual_page_b64(raw_doc_name, item["page"], campaign_id=campaign_id, role=role)
                 sid = register_source(
-                    item["source"], item["page"], item["body"],
+                    rendered["source"], item["page"], item["body"],
                     end_page=item.get("end_page"), visual=True, max_len=limit_len,
                 )
                 initial_images.append(rendered["image_b64"])
@@ -789,7 +1405,7 @@ def answer(question, history=None):
                     flush=True,
                 )
             except (ValueError, OSError, ImportError) as error:
-                print(f"[vision] OCR fallback for {item['source']} p.{item['page']}: {error}", flush=True)
+                print(f"[vision] OCR fallback for {raw_doc_name} p.{item['page']}: {error}", flush=True)
         if not auto_visual:
             sid = register_source(
                 item["source"], item["page"], item["body"],
@@ -797,10 +1413,10 @@ def answer(question, history=None):
             )
         passage_view = {
             "id": sid,
-            "source": item["source"],
+            "source": collected_sources[sid - 1]["source"],
             "page": item["page"],
             "body": (
-                f"[PDF TABLE ATTACHED AS IMAGE for {item['source']} page {item['page']}: "
+                f"[PDF TABLE ATTACHED AS IMAGE for {collected_sources[sid - 1]['source']} page {item['page']}: "
                 "OCR table rows can be misaligned. Read prices, weights, damage, rows, and columns "
                 f"EXCLUSIVELY from the attached image and cite this source as [{sid}].]"
                 if auto_visual else collected_sources[sid - 1]["body"]
@@ -812,11 +1428,21 @@ def answer(question, history=None):
             passage_view["end_page"] = item["end_page"]
         initial_passages.append(passage_view)
 
+    role_note = (
+        " You are currently assisting the DUNGEON MASTER (DM): you may freely consult and cite private [DM] campaign documents, "
+        "adventure modules, session notes, and party character sheets."
+        if role == "dm" else
+        " You are assisting PLAYERS: answer strictly using manuals, house rules, session notes, public campaign documents, and character sheets."
+    )
     initial_payload = {
+        "campaign": campaign["name"],
+        "role": role,
         "question": question,
         "standalone_question": standalone,
         "conversation_history": conversation_history,
         "house_rules": rules,
+        "campaign_sessions_available": session_index,
+        "campaign_documents_available": doc_names,
         "characters": characters,
         "passages": initial_passages,
         "manual_index_status": index_status,
@@ -833,12 +1459,13 @@ def answer(question, history=None):
     if initial_images:
         first_user_msg["images"] = initial_images
     messages = [
-        {"role": "system", "content": ANSWER_SYSTEM_PROMPT},
+        {"role": "system", "content": ANSWER_SYSTEM_PROMPT + role_note},
         first_user_msg,
     ]
 
     response = ""
-    if not manuals_ready:
+    can_use_tools = manuals_ready or bool(sessions) or bool(campaign_docs)
+    if not can_use_tools:
         response = ollama_chat(messages, max_output=750, think=None).get("content", "")
     else:
         max_steps = 4
@@ -881,14 +1508,20 @@ def answer(question, history=None):
                         args = {}
                 else:
                     args = raw_args if isinstance(raw_args, dict) else {}
-                print(f"[tool] {name}({args})", flush=True)
+                print(f"[tool:{role}] {name}({args})", flush=True)
                 try:
                     if name == "search_manuals":
                         q = str(args.get("query", "")).strip()
                         manual_arg = args.get("manual")
+                        scope_arg = str(args.get("scope") or "all").strip().lower()
+                        if scope_arg not in ("all", "manuals", "campaign"):
+                            scope_arg = "all"
                         lim = max(1, min(8, int(args.get("limit", 6)))) if str(args.get("limit", "")).isdigit() else 6
                         only_tables = bool(args.get("only_tables", False))
-                        hits = retrieve(q, manual=manual_arg, limit=lim, only_tables=only_tables)
+                        hits = retrieve(
+                            q, manual=manual_arg, limit=lim, only_tables=only_tables,
+                            campaign_id=campaign_id, role=role, scope=scope_arg,
+                        )
                         results = []
                         for hit in hits:
                             sid = register_source(
@@ -897,7 +1530,7 @@ def answer(question, history=None):
                             )
                             results.append({
                                 "source_id": sid,
-                                "manual": hit["source"],
+                                "manual": hit.get("raw_source", hit["source"]),
                                 "page": hit["page"],
                                 "has_table": bool(hit.get("has_table")),
                                 "excerpt": hit["body"][:1100],
@@ -905,7 +1538,7 @@ def answer(question, history=None):
                         tool_result = {"results": results, "count": len(results)}
                     elif name == "read_page_text":
                         page_num = int(args.get("page", 0))
-                        page_data = read_manual_page_text(args.get("manual", ""), page_num)
+                        page_data = read_manual_page_text(args.get("manual", ""), page_num, campaign_id=campaign_id, role=role)
                         sid = register_source(page_data["source"], page_data["page"], page_data["body"], max_len=7000)
                         tool_result = {
                             "source_id": sid,
@@ -919,9 +1552,9 @@ def answer(question, history=None):
                             tool_result = {"error": "Maximum of 2 visual PDF pages per question reached."}
                         else:
                             page_num = int(args.get("page", 0))
-                            rendered = render_manual_page_b64(args.get("manual", ""), page_num)
+                            rendered = render_manual_page_b64(args.get("manual", ""), page_num, campaign_id=campaign_id, role=role)
                             try:
-                                fallback_text = read_manual_page_text(rendered["source"], rendered["page"])["body"][:1200]
+                                fallback_text = read_manual_page_text(rendered["raw_name"], rendered["page"], campaign_id=campaign_id, role=role)["body"][:1200]
                             except ValueError:
                                 fallback_text = ""
                             sid = register_source(
@@ -1134,11 +1767,14 @@ Return `events=[]` for other edits, questions, and clarifications.
 """
 
 
-def selected_character(identifier):
+def selected_character(identifier, campaign_id=None):
     if type(identifier) is not int:
         raise ValueError("Open a character sheet before editing.")
     with database() as db:
-        row = db.execute("SELECT * FROM characters WHERE id=?", (identifier,)).fetchone()
+        if campaign_id is not None:
+            row = db.execute("SELECT * FROM characters WHERE id=? AND campaign_id=?", (identifier, campaign_id)).fetchone()
+        else:
+            row = db.execute("SELECT * FROM characters WHERE id=?", (identifier,)).fetchone()
     if row is None:
         raise ValueError("Character not found.")
     return character_data(row)
@@ -1205,7 +1841,7 @@ def detect_lang(data):
     return "en"
 
 
-def proposal(data):
+def proposal(data, campaign_id=None):
     history = data.get("history", [])
     if not isinstance(history, list) or len(history) > 24:
         raise ValueError("The conversation is too long. Start a new request.")
@@ -1216,7 +1852,7 @@ def proposal(data):
         ):
             raise ValueError("Invalid conversation turn.")
     lang = detect_lang(data)
-    character = selected_character(data.get("character_id"))
+    character = selected_character(data.get("character_id"), campaign_id=campaign_id)
     if data.get("action") == "long_rest":
         computed, event_notice = gameplay_changes(character["fields"], [{"type": "long_rest"}], lang=lang)
         result = build_proposal(character, computed, lang=lang)
@@ -1584,7 +2220,7 @@ def validate_character(fields):
             raise ValueError(f"{FIELDS[used]['label']}: slots used exceed slots available.")
 
 
-def save_character(data):
+def save_character(data, campaign_id=None):
     after = data["after"]
     token = data.get("token")
     if not isinstance(token, str) or not hmac.compare_digest(token.encode(), proposal_token(after).encode()):
@@ -1594,28 +2230,34 @@ def save_character(data):
     profile = json.dumps({key: fields[key] for key in FIELDS if key not in CORE}, ensure_ascii=False)
     try:
         with database() as db:
-            updated = db.execute("""
-                UPDATE characters SET name=?, level=?, constitution=?, hp=?, max_hp=?, temp_hp=?,
-                profile=?, version=version+1 WHERE id=? AND version=?
-            """, [*(fields[key] for key in CORE), profile, after["id"], after["version"]])
+            if campaign_id is not None:
+                updated = db.execute("""
+                    UPDATE characters SET name=?, level=?, constitution=?, hp=?, max_hp=?, temp_hp=?,
+                    profile=?, version=version+1 WHERE id=? AND campaign_id=? AND version=?
+                """, [*(fields[key] for key in CORE), profile, after["id"], campaign_id, after["version"]])
+            else:
+                updated = db.execute("""
+                    UPDATE characters SET name=?, level=?, constitution=?, hp=?, max_hp=?, temp_hp=?,
+                    profile=?, version=version+1 WHERE id=? AND version=?
+                """, [*(fields[key] for key in CORE), profile, after["id"], after["version"]])
             if updated.rowcount != 1:
                 raise ValueError("The sheet changed. Reopen it and try again.")
     except sqlite3.IntegrityError as error:
-        raise ValueError("A character already has this name.") from error
+        raise ValueError("A character already has this name in this campaign.") from error
 
 
-def create_character(name):
+def create_character(name, campaign_id=1):
     if not isinstance(name, str) or not 0 < len(name.strip()) <= 100:
         raise ValueError("Enter a name of 1–100 characters.")
     try:
         with database() as db:
             cursor = db.execute(
-                "INSERT INTO characters(name,level,constitution,hp,max_hp,temp_hp) VALUES (?,1,10,1,1,0)",
-                (name.strip(),),
+                "INSERT INTO characters(campaign_id,name,level,constitution,hp,max_hp,temp_hp) VALUES (?,?,1,10,1,1,0)",
+                (campaign_id, name.strip()),
             )
             return {"id": cursor.lastrowid}
     except sqlite3.IntegrityError as error:
-        raise ValueError("A character already has this name.") from error
+        raise ValueError("A character already has this name in this campaign.") from error
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1628,12 +2270,30 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
-    def authorized(self):
-        token = self.headers.get("Authorization", "")
-        if hmac.compare_digest(token.encode(), ("Bearer " + self.server.access_code).encode()):
-            return True
-        self.send({"error": "Invalid access code."}, 401)
-        return False
+    def session(self):
+        sess = verify_session_token(self.headers.get("Authorization", ""))
+        if sess is None:
+            self.send({"error": "Invalid or expired session. Please sign in again."}, 401)
+            return None
+        return sess
+
+    def require_role(self, sess, expected_role):
+        _, role = sess
+        if role != expected_role:
+            msg = (
+                "Dungeon Master access required."
+                if expected_role == "dm"
+                else "Read-only in Master view: only players can edit character sheets."
+            )
+            self.send({"error": msg}, 403)
+            return False
+        return True
+
+    def read_json_body(self, max_bytes=1048576):
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 0 < length <= max_bytes:
+            raise ValueError("The request is too large or empty.")
+        return json.loads(self.rfile.read(length))
 
     def do_GET(self):
         if self.path == "/brand.png":
@@ -1644,75 +2304,156 @@ class Handler(BaseHTTPRequestHandler):
                 self.send({"error": "Logo unavailable."}, 404)
         elif self.path == "/":
             self.send((ROOT / "index.html").read_bytes(), content_type="text/html; charset=utf-8")
+        elif self.path == "/api/campaigns":
+            self.send({"campaigns": list_campaigns_public()})
         elif (match := re.fullmatch(r"/api/sheet-page/(\d+)/(\d+)", self.path)):
-            if not self.authorized():
+            sess = self.session()
+            if not sess:
                 return
+            campaign_id, _ = sess
             try:
                 identifier, number = map(int, match.groups())
-                character = selected_character(identifier)
+                character = selected_character(identifier, campaign_id=campaign_id)
                 if not SHEET_TEMPLATE.is_file() or not 1 <= number <= 3:
                     raise ValueError("Sheet page unavailable.")
-                source = SHEET_TEMPLATE
-                picture = render_page(source, number, json.dumps(character["fields"], ensure_ascii=False))
+                picture = render_page(SHEET_TEMPLATE, number, json.dumps(character["fields"], ensure_ascii=False))
                 self.send(picture, content_type="image/png")
             except (ValueError, OSError) as error:
                 self.send({"error": str(error)}, 400)
         elif self.path == "/api/state":
-            if self.authorized():
-                with database() as db:
-                    rows = [character_data(row) for row in db.execute("SELECT * FROM characters ORDER BY name")]
-                    count = db.execute("SELECT count(*) FROM passages").fetchone()[0]
-                self.send({
-                    "characters": rows,
-                    "passages": count,
-                    "model": MODEL,
-                    "model_config": model_config_state(),
-                    "fields": FIELDS,
-                    "template_available": SHEET_TEMPLATE.is_file(),
-                })
+            sess = self.session()
+            if not sess:
+                return
+            campaign_id, role = sess
+            campaign = get_campaign(campaign_id)
+            with database() as db:
+                rows = [character_data(row) for row in db.execute(
+                    "SELECT * FROM characters WHERE campaign_id=? ORDER BY name", (campaign_id,),
+                )]
+                count = db.execute("SELECT count(*) FROM passages").fetchone()[0]
+            payload = {
+                "campaign": {"id": campaign["id"], "slug": campaign["slug"], "name": campaign["name"]},
+                "role": role,
+                "characters": rows,
+                "sessions": list_sessions(campaign_id),
+                "public_documents": list_campaign_documents(campaign_id, include_dm=False),
+                "house_rules": campaign["house_rules"],
+                "passages": count,
+                "model": MODEL,
+                "model_config": model_config_state(),
+                "fields": FIELDS,
+                "template_available": SHEET_TEMPLATE.is_file(),
+            }
+            if role == "dm":
+                payload["dm_documents"] = list_campaign_documents(campaign_id, include_dm=True)
+                payload["campaign_settings"] = {
+                    "name": campaign["name"],
+                    "house_rules": campaign["house_rules"],
+                    "player_pin": campaign["player_pin"],
+                    "dm_pin": campaign["dm_pin"],
+                }
+            self.send(payload)
+        elif self.path == "/api/sessions":
+            sess = self.session()
+            if not sess:
+                return
+            self.send({"sessions": list_sessions(sess[0])})
+        elif self.path == "/api/dm/documents":
+            sess = self.session()
+            if not sess or not self.require_role(sess, "dm"):
+                return
+            self.send({"documents": list_campaign_documents(sess[0], include_dm=True)})
         else:
             self.send({"error": "Page not found."}, 404)
 
     def do_POST(self):
-        if not self.authorized():
-            return
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 1048576:
-                raise ValueError("The request is too large or empty.")
-            data = json.loads(self.rfile.read(length))
+            if self.path == "/api/login":
+                data = self.read_json_body()
+                auth = authenticate_campaign(data)
+                if not auth:
+                    self.send({"error": "Invalid PIN for the selected campaign."}, 401)
+                    return
+                self.send(auth)
+                return
+            if self.path == "/api/campaigns":
+                data = self.read_json_body()
+                created = create_campaign(data)
+                self.send(created, 201)
+                return
+
+            sess = self.session()
+            if not sess:
+                return
+            campaign_id, role = sess
+            max_body = 65 * 1024 * 1024 if self.path == "/api/dm/upload" else 1048576
+            data = self.read_json_body(max_bytes=max_body)
+
             if self.path == "/api/ask":
                 text = data["text"].strip()
                 if not 0 < len(text) <= 1000:
                     raise ValueError("Enter 1–1,000 characters.")
-                self.send(answer(text, data.get("history")))
+                self.send(answer(text, data.get("history"), campaign_id=campaign_id, role=role))
             elif self.path == "/api/propose":
+                if not self.require_role(sess, "player"):
+                    return
                 if data.get("action") == "long_rest":
-                    self.send(proposal({"character_id": data.get("character_id"), "action": "long_rest", "lang": data.get("lang")}))
+                    self.send(proposal({"character_id": data.get("character_id"), "action": "long_rest", "lang": data.get("lang")}, campaign_id=campaign_id))
                 else:
                     text = data["text"].strip()
                     if not 0 < len(text) <= 1000:
                         raise ValueError("Enter 1–1,000 characters.")
-                    self.send(proposal({**data, "text": text}))
+                    self.send(proposal({**data, "text": text}, campaign_id=campaign_id))
             elif self.path == "/api/edit":
-                character = selected_character(data.get("character_id"))
+                if not self.require_role(sess, "player"):
+                    return
+                character = selected_character(data.get("character_id"), campaign_id=campaign_id)
                 if data.get("version") != character["version"]:
                     raise ValueError("The sheet changed. Reopen it before editing again.")
                 changes = data["fields"]
                 if not isinstance(changes, dict) or len(changes) > len(FIELDS):
                     raise ValueError("Invalid fields.")
                 self.send(build_proposal(character, changes, lang=detect_lang(data)))
+            elif self.path == "/api/characters":
+                if not self.require_role(sess, "player"):
+                    return
+                self.send(create_character(data["name"], campaign_id=campaign_id), 201)
+            elif self.path == "/api/save":
+                if not self.require_role(sess, "player"):
+                    return
+                save_character(data, campaign_id=campaign_id)
+                self.send({"saved": True})
+            elif self.path == "/api/sessions":
+                self.send(create_session(campaign_id, data), 201)
+            elif self.path == "/api/sessions/save":
+                self.send(save_session(campaign_id, data))
+            elif self.path == "/api/sessions/delete":
+                delete_session(campaign_id, data.get("id"))
+                self.send({"deleted": True})
             elif self.path == "/api/models":
                 mode = str(data.get("mode") or "local").strip().lower()
                 raw_url = LOCAL_OLLAMA_URL if mode == "local" else (data.get("ollama_url") or REMOTE_OLLAMA_URL)
                 self.send(fetch_ollama_models(raw_url))
             elif self.path == "/api/model-config":
                 self.send(update_model_config(data))
-            elif self.path == "/api/characters":
-                self.send(create_character(data["name"]), 201)
-            elif self.path == "/api/save":
-                save_character(data)
-                self.send({"saved": True})
+            elif self.path == "/api/dm/upload":
+                if not self.require_role(sess, "dm"):
+                    return
+                self.send(upload_campaign_document(campaign_id, data), 201)
+            elif self.path == "/api/dm/documents/delete":
+                if not self.require_role(sess, "dm"):
+                    return
+                self.send(delete_campaign_document(campaign_id, data))
+            elif self.path == "/api/dm/reindex":
+                if not self.require_role(sess, "dm"):
+                    return
+                doc_stats = reindex_campaign_documents(campaign_id)
+                note_count = reindex_campaign_notes(campaign_id)
+                self.send({"documents": doc_stats, "note_passages": note_count})
+            elif self.path == "/api/dm/settings":
+                if not self.require_role(sess, "dm"):
+                    return
+                self.send(update_campaign_settings(campaign_id, data))
             else:
                 self.send({"error": "Operation not found."}, 404)
         except (ValueError, KeyError, TypeError, AttributeError) as error:
@@ -1746,12 +2487,21 @@ def main():
     if args.index:
         index_manuals()
         return
+    with database() as db:
+        campaigns = [dict(r) for r in db.execute("SELECT id, slug, name, player_pin, dm_pin FROM campaigns ORDER BY id")]
+    for camp in campaigns:
+        reindex_campaign_notes(camp["id"])
+        reindex_campaign_documents(camp["id"])
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
-        server.access_code = os.getenv("DND_ACCESS_CODE") or secrets.token_urlsafe(9)
         display_host = "127.0.0.1" if args.host == "0.0.0.0" else args.host
         print(f"Web app at http://{display_host}:{args.port}/ (listening on {args.host})", flush=True)
         print(f"Ollama: {OLLAMA_URL} | Model: {MODEL} | Context: {CONTEXT} | Think: {THINK}", flush=True)
-        print(f"Access code: {server.access_code}", flush=True)
+        for camp in campaigns:
+            print(
+                f"Campaign [{camp['id']}] {camp['name']} ({camp['slug']}) -> "
+                f"Player PIN: {camp['player_pin']} | Master PIN: {camp['dm_pin']}",
+                flush=True,
+            )
         server.serve_forever()
 
 

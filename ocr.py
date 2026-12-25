@@ -17,18 +17,26 @@ OUTPUT = ROOT / "documents" / "ocr"
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--campaign", help="Process PDFs inside documents/campaigns/<slug>/{public,dm}/ instead of base manuals")
     parser.add_argument("--manual", help="Only process a PDF with this filename stem")
     parser.add_argument("--page", type=int, help="Process one 1-based PDF page")
     args = parser.parse_args()
+    if args.campaign:
+        camp_root = ROOT / "documents" / "campaigns" / args.campaign
+        pdf_paths = sorted(list((camp_root / "public").glob("*.pdf")) + list((camp_root / "dm").glob("*.pdf")))
+        output_root = camp_root / "ocr"
+    else:
+        pdf_paths = sorted(DOCUMENTS.glob("*.pdf"))
+        output_root = OUTPUT
     jobs = []
-    for path in sorted(DOCUMENTS.glob("*.pdf")):
+    for path in pdf_paths:
         if args.manual and path.stem != args.manual:
             continue
         with pymupdf.open(path) as document:
             if args.page is not None and not 1 <= args.page <= len(document):
                 parser.error(f"Page out of range for {path.name}")
             pages = [args.page] if args.page is not None else range(1, len(document) + 1)
-            jobs.extend((path, n) for n in pages if not (OUTPUT / path.stem / f"{n:04}.json").exists())
+            jobs.extend((path, n) for n in pages if not (output_root / path.stem / f"{n:04}.json").exists())
 
     if not jobs:
         print("No pages to process.", flush=True)
@@ -50,7 +58,7 @@ def main():
     failed = []
     paths = dict.fromkeys(path for path, _ in jobs)
     for path in paths:
-        destination = OUTPUT / path.stem
+        destination = output_root / path.stem
         destination.mkdir(parents=True, exist_ok=True)
         with pymupdf.open(path) as document:
             for job_path, number in jobs:
