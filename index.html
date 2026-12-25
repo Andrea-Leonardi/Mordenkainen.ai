@@ -116,6 +116,21 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 .lang-switch { display:inline-flex; border:1px solid var(--line); border-radius:.5rem; overflow:hidden; background:#13141b; flex:none }
 .lang-switch button { margin:0; padding:.26rem .52rem; border:0; border-radius:0; background:transparent; color:var(--muted); font-size:.78rem; font-weight:700; letter-spacing:.04em }
 .lang-switch button[aria-pressed=true] { background:var(--gold); color:var(--gold-dark) }
+.model-box { margin-top:1.1rem; border:1px solid var(--line); border-radius:.6rem; background:var(--surface); padding:.35rem .65rem }
+.model-box summary { font-size:.82rem; color:var(--text); padding:.35rem 0; word-break:break-word }
+.model-box summary small { display:block; color:var(--gold); font-weight:600; font-size:.74rem; margin-top:.12rem }
+.model-form { display:grid; gap:.5rem; padding:.35rem 0 .45rem }
+.model-form label { margin:0; font-size:.76rem }
+.model-form input, .model-form select { width:100%; background:#13141b; border:1px solid var(--line); border-radius:.45rem; color:var(--text); padding:.42rem .55rem; font-size:.84rem }
+.mode-switch { display:grid; grid-template-columns:1fr 1fr; border:1px solid var(--line); border-radius:.45rem; overflow:hidden; background:#13141b }
+.mode-switch button { margin:0; padding:.34rem .4rem; border:0; border-radius:0; background:transparent; color:var(--muted); font-size:.78rem; font-weight:680 }
+.mode-switch button[aria-pressed=true] { background:var(--gold); color:var(--gold-dark) }
+.model-row { display:flex; gap:.35rem; align-items:center }
+.model-row select, .model-row input { flex:1; min-width:0 }
+.model-row button { flex:none; padding:.4rem .55rem; font-size:.82rem }
+.model-grid { display:grid; grid-template-columns:1fr 1fr; gap:.4rem }
+.model-msg { font-size:.76rem; color:var(--muted); margin:0 }
+.model-msg.err { color:var(--danger) }
 @media (max-width: 640px) { .lang-row { margin-bottom:.5rem } }
 </style>
 </head>
@@ -141,6 +156,52 @@ dt { color: var(--muted) } dd { margin: 0; white-space: pre-wrap; overflow-wrap:
 <label for="new-name" data-i18n="characterName">Character name</label><input id="new-name" maxlength="100" required>
 <button type="submit" data-i18n="createSheet">Create sheet</button>
 </form>
+<details id="model-panel" class="model-box">
+<summary><span data-i18n="modelPanelTitle">AI model</span><small id="model-badge">—</small></summary>
+<form id="model-form" class="model-form">
+<div class="mode-switch" role="group" aria-label="Ollama backend">
+<button type="button" id="mode-local" data-mode="local" data-i18n="modeLocal">Local</button>
+<button type="button" id="mode-remote" data-mode="remote" data-i18n="modeRemote">Colab / Remote</button>
+</div>
+<div id="remote-url-wrap" hidden>
+<label for="remote-url" data-i18n="remoteUrlLabel">Colab / Ollama URL</label>
+<div class="model-row">
+<input id="remote-url" type="url" placeholder="https://xxxx.trycloudflare.com">
+<button type="button" class="secondary" id="refresh-models" title="Refresh models">↻</button>
+</div>
+</div>
+<div>
+<label for="model-select" data-i18n="modelLabel">Model</label>
+<div class="model-row">
+<select id="model-select"></select>
+<button type="button" class="secondary" id="refresh-local-models" title="Refresh models">↻</button>
+</div>
+</div>
+<input id="model-custom" type="text" data-i18n-placeholder="customModelPlaceholder" placeholder="Or type model name…" maxlength="200">
+<div class="model-grid">
+<div>
+<label for="model-context" data-i18n="contextLabel">Context</label>
+<select id="model-context">
+<option value="4096">4096</option>
+<option value="8192">8192</option>
+<option value="16384">16384</option>
+<option value="32768">32768</option>
+</select>
+</div>
+<div>
+<label for="model-think" data-i18n="thinkLabel">Thinking</label>
+<select id="model-think">
+<option value="off">off</option>
+<option value="low">low</option>
+<option value="medium">medium</option>
+<option value="high">high</option>
+</select>
+</div>
+</div>
+<button type="submit" data-i18n="applyModel">Apply model</button>
+<p id="model-msg" class="model-msg" role="status"></p>
+</form>
+</details>
 </nav>
 <main>
 <p id="status" role="status"></p>
@@ -230,6 +291,12 @@ const I18N = {
     savedPrefix: 'Saved changes:\n',
     enterQuestion: 'Enter a question.', enterRequest: 'Enter a request.',
     httpError: s => 'HTTP error ' + s,
+    modelPanelTitle: 'AI model', modeLocal: 'Local', modeRemote: 'Colab / Remote',
+    remoteUrlLabel: 'Colab / Ollama URL', modelLabel: 'Model',
+    customModelPlaceholder: 'Or type model name…', contextLabel: 'Context', thinkLabel: 'Thinking',
+    applyModel: 'Apply model', loadingModels: 'Loading models…',
+    noModelsFound: 'No models found on this server.', modelApplied: 'Active model updated.',
+    enterRemoteFirst: 'Paste your Colab URL first.',
   },
   it: {
     pinLabel: 'PIN della campagna', signIn: 'Entra',
@@ -252,6 +319,12 @@ const I18N = {
     savedPrefix: 'Modifiche salvate:\n',
     enterQuestion: 'Scrivi una domanda.', enterRequest: 'Scrivi una richiesta.',
     httpError: s => 'Errore HTTP ' + s,
+    modelPanelTitle: 'Modello AI', modeLocal: 'Locale', modeRemote: 'Colab / Remoto',
+    remoteUrlLabel: 'URL Colab / Ollama', modelLabel: 'Modello',
+    customModelPlaceholder: 'Oppure scrivi il nome modello…', contextLabel: 'Contesto', thinkLabel: 'Thinking',
+    applyModel: 'Applica modello', loadingModels: 'Carico i modelli…',
+    noModelsFound: 'Nessun modello trovato su questo server.', modelApplied: 'Modello attivo aggiornato.',
+    enterRemoteFirst: 'Incolla prima l’URL di Colab.',
   },
 };
 const IT_GROUPS = {
@@ -310,6 +383,7 @@ let code = sessionStorage.getItem('dnd-code') || '';
 let state, pending, editing, turns = [], generalTurns = [], busy = false, renderedId;
 let sheetObject, requestedImage, imageReady;
 let sheetPage = 1;
+let draftMode = 'local', cachedModels = {local: [], remote: []};
 const groupNames = new Map();
 const route = () => Number(location.hash.match(/^#character-(\d+)$/)?.[1]) || null;
 const active = () => state?.characters.find(character => character.id === route());
@@ -330,6 +404,7 @@ function applyLanguage() {
   if (state) {
     el('index-status').textContent = dict.noManuals;
     renderMenu();
+    renderModelBadge();
     const character = active();
     if (character) {
       showSheetHeader(character.fields);
@@ -533,12 +608,88 @@ function renderRoute(force = false) {
     if (!state.template_available) el("field-editor").open = true;
   }
 }
+function renderModelBadge() {
+  const cfg = state?.model_config;
+  if (!cfg) return;
+  const modeText = cfg.mode === 'local' ? t().modeLocal : t().modeRemote;
+  el('model-badge').textContent = modeText + ' · ' + cfg.model;
+}
+function populateModelSelect(models, preferred) {
+  const select = el('model-select');
+  const names = models.map(m => m.name);
+  if (preferred && !names.includes(preferred)) {
+    models = [{name: preferred, size_gb: null}, ...models];
+  }
+  if (!models.length) {
+    select.replaceChildren(make('option', '—'));
+    select.value = '';
+    return;
+  }
+  select.replaceChildren(...models.map(m => {
+    const opt = make('option', m.size_gb ? `${m.name} (${m.size_gb} GB)` : m.name);
+    opt.value = m.name;
+    return opt;
+  }));
+  if (preferred && models.some(m => m.name === preferred)) select.value = preferred;
+  else select.value = models[0].name;
+  el('model-custom').value = '';
+}
+function setDraftMode(mode, fetchNow = false) {
+  draftMode = mode === 'remote' ? 'remote' : 'local';
+  el('mode-local').setAttribute('aria-pressed', String(draftMode === 'local'));
+  el('mode-remote').setAttribute('aria-pressed', String(draftMode === 'remote'));
+  el('remote-url-wrap').hidden = draftMode !== 'remote';
+  el('refresh-local-models').hidden = draftMode === 'remote';
+  const cfg = state?.model_config;
+  const preferred = (cfg && cfg.mode === draftMode) ? cfg.model : '';
+  populateModelSelect(cachedModels[draftMode] || [], preferred);
+  if (fetchNow) loadModelsForDraft();
+}
+async function loadModelsForDraft() {
+  const msg = el('model-msg');
+  msg.classList.remove('err');
+  const url = el('remote-url').value.trim();
+  if (draftMode === 'remote' && !url) {
+    msg.textContent = t().enterRemoteFirst;
+    return;
+  }
+  msg.textContent = t().loadingModels;
+  try {
+    const data = await api('models', {mode: draftMode, ollama_url: url});
+    cachedModels[draftMode] = data.models || [];
+    const cfg = state?.model_config;
+    const preferred = el('model-custom').value.trim() || ((cfg && cfg.mode === draftMode) ? cfg.model : '');
+    populateModelSelect(cachedModels[draftMode], preferred);
+    msg.textContent = cachedModels[draftMode].length ? '' : t().noModelsFound;
+  } catch (error) {
+    msg.classList.add('err');
+    msg.textContent = error.message;
+  }
+}
+function syncModelForm(force = false) {
+  const cfg = state?.model_config;
+  if (!cfg) return;
+  renderModelBadge();
+  if (!force && el('model-panel').open) return;
+  if (cfg.remote_url) el('remote-url').value = cfg.remote_url;
+  const ctxStr = String(cfg.context);
+  if (![...el('model-context').options].some(o => o.value === ctxStr)) {
+    const opt = make('option', ctxStr);
+    opt.value = ctxStr;
+    el('model-context').append(opt);
+  }
+  el('model-context').value = ctxStr;
+  el('model-think').value = ['off', 'low', 'medium', 'high'].includes(cfg.think) ? cfg.think : 'low';
+  setDraftMode(cfg.mode, false);
+}
 async function refresh(force = false) {
   const next = await api('state');
   const changed = !state || JSON.stringify(state.characters) !== JSON.stringify(next.characters) || state.passages !== next.passages;
+  const modelChanged = !state || JSON.stringify(state.model_config) !== JSON.stringify(next.model_config);
   state = next;
   el('index-status').hidden = Boolean(next.passages);
   el('index-status').textContent = t().noManuals;
+  if (modelChanged || force) syncModelForm(force);
   if (changed || force) renderRoute(force);
   sessionStorage.setItem('dnd-code', code);
   el('login').hidden = true;
@@ -776,6 +927,50 @@ el('save').onclick = () => run(async () => {
 });
 el('cancel').onclick = clearProposal;
 el('reset-chat').onclick = resetChat;
+el('model-panel').ontoggle = () => {
+  if (el('model-panel').open) {
+    el('model-msg').textContent = '';
+    el('model-msg').classList.remove('err');
+    loadModelsForDraft();
+  }
+};
+el('mode-local').onclick = () => {
+  if (draftMode !== 'local') el('model-context').value = '8192';
+  setDraftMode('local', true);
+};
+el('mode-remote').onclick = () => {
+  if (draftMode !== 'remote') el('model-context').value = '16384';
+  setDraftMode('remote', true);
+};
+el('refresh-models').onclick = () => loadModelsForDraft();
+el('refresh-local-models').onclick = () => loadModelsForDraft();
+el('remote-url').onchange = () => { if (draftMode === 'remote') loadModelsForDraft(); };
+el('model-form').onsubmit = event => {
+  event.preventDefault();
+  const msg = el('model-msg');
+  msg.classList.remove('err');
+  const chosenModel = el('model-custom').value.trim() || el('model-select').value.trim();
+  const remoteUrl = el('remote-url').value.trim();
+  if (draftMode === 'remote' && !remoteUrl) {
+    msg.classList.add('err');
+    msg.textContent = t().enterRemoteFirst;
+    return;
+  }
+  run(async () => {
+    const updated = await api('model-config', {
+      mode: draftMode,
+      remote_url: remoteUrl,
+      model: chosenModel,
+      context: Number(el('model-context').value),
+      think: el('model-think').value,
+    });
+    state.model_config = updated;
+    state.model = updated.model;
+    renderModelBadge();
+    el('model-custom').value = '';
+    msg.textContent = t().modelApplied;
+  });
+};
 window.addEventListener('hashchange', () => { if (state) renderRoute(true); });
 setInterval(() => {
   if (!busy && !el('workspace').hidden && document.visibilityState === 'visible') refresh().catch(() => {});

@@ -9,6 +9,7 @@ import secrets
 import sqlite3
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from contextlib import contextmanager, closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,11 +37,106 @@ BOUNDS = {
 MODEL = os.getenv("DND_MODEL", "qwen3.5:9b")
 CONTEXT = int(os.getenv("DND_CONTEXT", "8192"))
 THINK = os.getenv("DND_THINK", "low").strip().lower()
-OLLAMA_URL = (os.getenv("DND_OLLAMA_URL") or os.getenv("OLLAMA_URL") or os.getenv("OLLAMA_HOST") or "http://127.0.0.1:11434").strip().rstrip("/")
+LOCAL_OLLAMA_URL = "http://127.0.0.1:11434"
+OLLAMA_URL = (os.getenv("DND_OLLAMA_URL") or os.getenv("OLLAMA_URL") or os.getenv("OLLAMA_HOST") or LOCAL_OLLAMA_URL).strip().rstrip("/")
 if OLLAMA_URL and "://" not in OLLAMA_URL:
     OLLAMA_URL = "http://" + OLLAMA_URL
 OLLAMA_API_KEY = (os.getenv("DND_OLLAMA_API_KEY") or os.getenv("OLLAMA_API_KEY") or "").strip()
+
+
+def is_local_ollama_url(url):
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    return host in ("127.0.0.1", "localhost", "::1")
+
+
+def normalize_ollama_url(raw):
+    text = str(raw or "").strip().rstrip("/")
+    if not text:
+        raise ValueError("Enter an Ollama server URL.")
+    if "://" not in text:
+        text = ("http://" if text.startswith(("127.0.0.1", "localhost")) else "https://") + text
+    parsed = urllib.parse.urlparse(text)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc or any(c.isspace() for c in text):
+        raise ValueError("Invalid Ollama URL. Use http://... or https://...")
+    return f"{parsed.scheme}://{parsed.netloc}{parsed.path.rstrip('/')}"
+
+
+REMOTE_OLLAMA_URL = "" if is_local_ollama_url(OLLAMA_URL) else OLLAMA_URL
 MODEL_LOCK = threading.Lock()
+
+
+def model_config_state():
+    return {
+        "mode": "local" if is_local_ollama_url(OLLAMA_URL) else "remote",
+        "ollama_url": OLLAMA_URL,
+        "local_url": LOCAL_OLLAMA_URL,
+        "remote_url": REMOTE_OLLAMA_URL,
+        "model": MODEL,
+        "context": CONTEXT,
+        "think": THINK,
+    }
+
+
+def fetch_ollama_models(url):
+    target = normalize_ollama_url(url)
+    headers = {"User-Agent": "MordenkainenAI/1.0"}
+    if OLLAMA_API_KEY:
+        headers["Authorization"] = f"Bearer {OLLAMA_API_KEY}"
+    req = urllib.request.Request(f"{target}/api/tags", headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as response:
+            payload = json.load(response)
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f"Ollama ({target}): HTTP {error.code}") from error
+    except (OSError, urllib.error.URLError) as error:
+        raise RuntimeError(f"Cannot reach Ollama at {target}.") from error
+    models = []
+    for item in payload.get("models") or []:
+        name = item.get("name")
+        if isinstance(name, str) and name.strip():
+            size = item.get("size")
+            models.append({
+                "name": name.strip(),
+                "size_gb": round(size / 1e9, 1) if isinstance(size, (int, float)) and size > 0 else None,
+            })
+    models.sort(key=lambda m: m["name"].casefold())
+    return {"url": target, "models": models}
+
+
+def update_model_config(data):
+    global MODEL, CONTEXT, THINK, OLLAMA_URL, REMOTE_OLLAMA_URL
+    mode = str(data.get("mode") or "").strip().lower()
+    raw_remote = str(data.get("remote_url") or data.get("ollama_url") or "").strip()
+    if mode not in ("local", "remote"):
+        raise ValueError("Choose local or remote mode.")
+    if mode == "local":
+        next_url = LOCAL_OLLAMA_URL
+        next_remote = normalize_ollama_url(raw_remote) if raw_remote and not is_local_ollama_url(raw_remote) else REMOTE_OLLAMA_URL
+    else:
+        if not raw_remote:
+            raise ValueError("Enter the Colab / remote Ollama URL.")
+        next_url = normalize_ollama_url(raw_remote)
+        next_remote = next_url
+    next_model = str(data.get("model") or "").strip()
+    if not next_model or len(next_model) > 200:
+        raise ValueError("Choose or enter a valid model name.")
+    try:
+        next_context = int(data.get("context", CONTEXT))
+    except (ValueError, TypeError) as error:
+        raise ValueError("Context must be an integer.") from error
+    if not 2048 <= next_context <= 131072:
+        raise ValueError("Context must be between 2048 and 131072.")
+    next_think = str(data.get("think", THINK)).strip().lower()
+    if next_think not in ("off", "low", "medium", "high", "on"):
+        raise ValueError("Invalid thinking level.")
+    with MODEL_LOCK:
+        OLLAMA_URL = next_url
+        REMOTE_OLLAMA_URL = next_remote
+        MODEL = next_model
+        CONTEXT = next_context
+        THINK = next_think
+    print(f"[config] Ollama: {OLLAMA_URL} | Model: {MODEL} | Context: {CONTEXT} | Think: {THINK}", flush=True)
+    return model_config_state()
 PROPOSAL_KEY = secrets.token_bytes(32)
 STOP = set("the a an how long does do is are can what when where which for of to in on and from my your please a e o di da dei del della delle degli il lo la le gli i un una quanto quale quali che come con per al alla si posso nel dura cosa se usare usa quando ha è".split())
 
@@ -1534,7 +1630,14 @@ class Handler(BaseHTTPRequestHandler):
                 with database() as db:
                     rows = [character_data(row) for row in db.execute("SELECT * FROM characters ORDER BY name")]
                     count = db.execute("SELECT count(*) FROM passages").fetchone()[0]
-                self.send({"characters": rows, "passages": count, "model": MODEL, "fields": FIELDS, "template_available": SHEET_TEMPLATE.is_file()})
+                self.send({
+                    "characters": rows,
+                    "passages": count,
+                    "model": MODEL,
+                    "model_config": model_config_state(),
+                    "fields": FIELDS,
+                    "template_available": SHEET_TEMPLATE.is_file(),
+                })
         else:
             self.send({"error": "Page not found."}, 404)
 
@@ -1567,6 +1670,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(changes, dict) or len(changes) > len(FIELDS):
                     raise ValueError("Invalid fields.")
                 self.send(build_proposal(character, changes, lang=detect_lang(data)))
+            elif self.path == "/api/models":
+                mode = str(data.get("mode") or "local").strip().lower()
+                raw_url = LOCAL_OLLAMA_URL if mode == "local" else (data.get("ollama_url") or REMOTE_OLLAMA_URL)
+                self.send(fetch_ollama_models(raw_url))
+            elif self.path == "/api/model-config":
+                self.send(update_model_config(data))
             elif self.path == "/api/characters":
                 self.send(create_character(data["name"]), 201)
             elif self.path == "/api/save":
@@ -1581,7 +1690,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global MODEL, CONTEXT, THINK, OLLAMA_URL
+    global MODEL, CONTEXT, THINK, OLLAMA_URL, REMOTE_OLLAMA_URL
     parser = argparse.ArgumentParser(description="Local tabletop campaign assistant")
     parser.add_argument("--index", action="store_true", help="Build the local index from OCR checkpoints")
     parser.add_argument("--host", default="127.0.0.1")
@@ -1592,9 +1701,9 @@ def main():
     parser.add_argument("--think", help="Thinking level: off, low (default), medium, high, on")
     args = parser.parse_args()
     if args.ollama_url:
-        OLLAMA_URL = args.ollama_url.strip().rstrip("/")
-        if "://" not in OLLAMA_URL:
-            OLLAMA_URL = "http://" + OLLAMA_URL
+        OLLAMA_URL = normalize_ollama_url(args.ollama_url)
+        if not is_local_ollama_url(OLLAMA_URL):
+            REMOTE_OLLAMA_URL = OLLAMA_URL
     if args.model:
         MODEL = args.model.strip()
     if args.context:
