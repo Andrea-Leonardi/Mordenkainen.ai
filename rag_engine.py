@@ -159,9 +159,18 @@ def _looks_like_pdf_heading(text, font_size, median_size, is_bold):
         return False
     if re.fullmatch(r"[\d\W]+", t):
         return False
-    # Ignore page footers ("APPENDICE D | ...") and inline stat/paragraph-lead lines ("Sfida 10 (5.900 PE)", "Per amore di Strahd. I Poteri...")
+    # Ignore page footers ("APPENDICE D | ...")
     if "|" in t and len(t) > 16 and t.isupper():
         return False
+    # Recognize D&D room/area headings like "K63. CANTINA", "K62. SALA DELLA SERVITÙ", "37. CANCELLO"
+    t_head = re.sub(r"\s*[-—_=]{3,}.*$", "", t).strip()
+    if re.match(r"^[A-Z]{0,2}\d{1,3}[a-z]?\.\s+[A-ZÀ-ÖØ-Þ]", t_head):
+        rest = re.sub(r"^[A-Z]{0,2}\d{1,3}[a-z]?\.\s+", "", t_head)
+        if "." not in rest and len(rest.split()) <= 8:
+            alpha_r = [c for c in rest if c.isalpha()]
+            if alpha_r and sum(1 for c in alpha_r if c.isupper()) / len(alpha_r) >= 0.7:
+                return True
+    # Ignore inline stat/paragraph-lead lines ("Sfida 10 (5.900 PE)", "Per amore di Strahd. I Poteri...")
     if re.search(r"\.\s+[A-ZÀ-ÖØ-Þa-zà-öø-ÿ]", t):
         return False
     if re.match(r"^(?:sfida|velocità|sensi|lingue|linguaggi|azioni|abilità|tiri salvezza|classe armatura|punti ferita|for|des|cos|int|sag|car)\b", t, re.IGNORECASE) and len(t) <= 30:
@@ -862,13 +871,40 @@ def hybrid_retrieve(
     access_sql = "(" + " OR ".join(allowed_clauses) + ")"
     table_sql = " AND c.has_table = 1" if only_tables else ""
 
-    # --- Stage A: Lexical FTS5 BM25 on contextual chunks + Section Title exact boost ---
+    # --- Stage A: Lexical FTS5 BM25 on contextual chunks + Section Title & Area Code exact boost ---
     bm25_ranks = {}  # parent_id -> best 1-based rank
     bm25_exact_parents = set()
     title_candidate_pids = []
+    code_candidate_pids = []
     table_candidate_pids = []
     best_chunk_body = {}  # parent_id -> best matching child chunk body
     rank_pos = 0
+    # Detect specific D&D room/area codes like K63, W12, S15, N4, E4
+    area_codes = [
+        tok.casefold() for tok in re.findall(r"[^\W_]+", question)
+        if re.fullmatch(r"[A-Za-z]{1,2}\d{1,3}[A-Za-z]?", tok)
+    ]
+    for code in area_codes[:4]:
+        try:
+            c_rows = db.execute(f"""
+                SELECT c.parent_id, c.section, c.body
+                FROM rag_chunks_fts f
+                JOIN rag_chunks c ON c.id = f.rowid
+                WHERE rag_chunks_fts MATCH ? AND {access_sql}
+                ORDER BY CASE
+                    WHEN lower(c.section) LIKE ? OR lower(c.body) LIKE ? THEN 0
+                    ELSE 1
+                END, bm25(rag_chunks_fts, 3.0, 1.5, 1.0)
+                LIMIT 8
+            """, (f'"{code}"', *allowed_params, code + "%", code + ".%")).fetchall()
+            for r in c_rows:
+                pid = r["parent_id"]
+                if pid not in code_candidate_pids:
+                    code_candidate_pids.append(pid)
+                if pid not in best_chunk_body:
+                    best_chunk_body[pid] = r["body"]
+        except Exception:
+            pass
     if title_terms and not only_tables:
         for term in title_terms[:6]:
             t_low = term.casefold()
@@ -976,7 +1012,7 @@ def hybrid_retrieve(
                         vec_scores[pid] = sc
 
     # --- Stage C: Reciprocal Rank Fusion (RRF) ---
-    candidate_pids = set(bm25_ranks) | set(vec_ranks) | set(table_candidate_pids) | set(title_candidate_pids)
+    candidate_pids = set(bm25_ranks) | set(vec_ranks) | set(table_candidate_pids) | set(title_candidate_pids) | set(code_candidate_pids)
     if not candidate_pids:
         return []
 
@@ -992,12 +1028,17 @@ def hybrid_retrieve(
             s += 0.005
         if pid in title_candidate_pids:
             s += 0.015
+        if pid in code_candidate_pids:
+            s += 0.025
         if pid in table_candidate_pids:
             s += 0.014
         rrf_scores[pid] = s
 
-    # Take top 14 fused parents (guaranteeing top title & table candidates) for Cross-Encoder reranking
+    # Take top 14 fused parents (guaranteeing top area-code, title & table candidates) for Cross-Encoder reranking
     top_pids = []
+    for pid in code_candidate_pids[:4]:
+        if pid not in top_pids:
+            top_pids.append(pid)
     for pid in title_candidate_pids[:3]:
         if pid not in top_pids:
             top_pids.append(pid)
@@ -1037,17 +1078,14 @@ def hybrid_retrieve(
 
     # --- Stage D: Cross-Encoder Reranking (jina-reranker-v2-base-multilingual) ---
     ce_scores = None
-    focus_kws = [w.casefold() for w in (title_terms or [])] + [
-        w for w in re.findall(r"[^\W\d_]+", question.casefold()) if len(w) >= 4
+    focus_kws = area_codes + [w.casefold() for w in (title_terms or [])] + [
+        w for w in re.findall(r"[^\W_]+", question.casefold()) if len(w) >= 4
     ]
     if use_reranker and len(candidates) > 1:
         doc_texts = []
         for c in candidates:
             pid = c["id"]
-            if c["has_table"] and len(c["body"]) > 1050 and pid in best_chunk_body:
-                excerpt = _focused_excerpt(c["body"], focus_kws, max_len=1050)
-            else:
-                excerpt = _focused_excerpt(c["body"], focus_kws, max_len=1050)
+            excerpt = _focused_excerpt(c["body"], focus_kws, max_len=1050)
             doc_texts.append(f"{format_context_header(c['source'], c['section'], c['page'])}\n{excerpt}")
         ce_scores = RERANKER.score(question, doc_texts, batch_size=14, allow_download=False)
 
@@ -1058,7 +1096,12 @@ def hybrid_retrieve(
         ce_s = ce_scores[idx] if ce_scores is not None else None
         table_boost = 0.14 if (wants_table and c["has_table"] and pid in table_candidate_pids) else (0.05 if (wants_table and c["has_table"]) else 0.0)
         title_boost = 0.09 if pid in title_candidate_pids else 0.0
-        final_score = (ce_s + 0.05 * (rrf_s * 50.0) + table_boost + title_boost) if ce_s is not None else (rrf_s + (0.01 if (table_boost or title_boost) else 0.0))
+        is_primary_code = bool(area_codes) and any(
+            c["section"].casefold().startswith(code) or c["body"].casefold().lstrip().startswith(code + ".")
+            for code in area_codes
+        )
+        code_boost = 0.32 if is_primary_code else (0.06 if pid in code_candidate_pids else 0.0)
+        final_score = (ce_s + 0.05 * (rrf_s * 50.0) + table_boost + title_boost + code_boost) if ce_s is not None else (rrf_s + (0.01 if (table_boost or title_boost or code_boost) else 0.0))
         scored.append((final_score, ce_s, c))
     scored.sort(key=lambda item: item[0], reverse=True)
 

@@ -961,11 +961,24 @@ def merge_overlapping_chunks(chunks):
     return " ".join(merged)
 
 
+def tokenize_query_words(text):
+    tokens = re.findall(r"[^\W_]+", (text or "").lower())
+    out = []
+    for tok in tokens:
+        if tok in STOP:
+            continue
+        if len(tok) <= 1:
+            continue
+        if tok.isdigit() and len(tok) < 2:
+            continue
+        out.append(tok)
+    return out[:24]
+
+
 def retrieve_campaign_passages(db, question, campaign_id, role="player", source_filter=None, limit=4):
     if not campaign_id:
         return []
-    words = re.findall(r"[^\W\d_]+", question.lower())
-    words = [word for word in words if word not in STOP and len(word) > 1][:24]
+    words = tokenize_query_words(question)
     if not words:
         return []
     and_query, or_query = fts_queries_for_words(words)
@@ -1083,8 +1096,7 @@ SINGLE_TITLE_SKIP = {
 
 
 def retrieve(question, manual=None, limit=6, only_tables=False, campaign_id=None, role="player", scope="all"):
-    words = re.findall(r"[^\W\d_]+", question.lower())
-    words = [word for word in words if word not in STOP and len(word) > 1][:24]
+    words = tokenize_query_words(question)
     if not words:
         return []
     resolved = resolve_document_entry(manual, campaign_id=campaign_id, role=role) if manual else None
