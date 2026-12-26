@@ -86,6 +86,26 @@ def has_html_table(text):
     return "<table" in low or "<td>" in low or "<tr>" in low
 
 
+def looks_like_text_table(lines):
+    nonempty = [l.strip() for l in (lines or []) if l and l.strip()]
+    if len(nonempty) < 5:
+        return False
+    avg_len = sum(len(l) for l in nonempty) / len(nonempty)
+    digit_ratio = sum(1 for l in nonempty if re.search(r"\d", l)) / len(nonempty)
+    period_ratio = sum(1 for l in nonempty if l.endswith(".")) / len(nonempty)
+    joined = " ".join(nonempty).lower()
+    has_tbl_hdr = bool(re.search(
+        r"\b(?:d100|d20|d12|d10|d8|d6|d4|liv\.\s*medio|grado\s+di\s+sfida|creatura\s+gs|"
+        r"oggetto\s+costo|arma\s+costo|armatura\s+costo|area\s+capitolo|tiro\s+risultato)\b",
+        joined,
+    ))
+    if avg_len <= 34 and digit_ratio >= 0.45 and period_ratio <= 0.18:
+        return True
+    if has_tbl_hdr and digit_ratio >= 0.30 and avg_len <= 55:
+        return True
+    return False
+
+
 def clean_passage_text(text):
     if not text:
         return ""
@@ -314,13 +334,14 @@ def build_pdf_layout_sections(source_name, pdf_path):
                     return
                 body = re.sub(r"\s+", " ", " ".join(cur_lines)).strip()
                 if body:
+                    is_tbl = int(has_html_table(body) or looks_like_text_table(cur_lines))
                     parents.append({
                         "source": source_name,
                         "page": page_num,
                         "end_page": page_num,
                         "section": active_section,
                         "body": body,
-                        "has_table": int(has_html_table(body)),
+                        "has_table": is_tbl,
                     })
                 cur_lines = []
                 cur_chars = 0
@@ -844,7 +865,7 @@ def hybrid_retrieve(
     allowed_clauses = []
     allowed_params = []
     include_manuals = (scope in ("all", "manuals")) and not campaign_doc_name
-    include_campaign = bool(campaign_id) and (scope in ("all", "campaign")) and not manual_name and not only_tables
+    include_campaign = bool(campaign_id) and (scope in ("all", "campaign")) and not manual_name
 
     if include_manuals:
         if manual_name:

@@ -890,7 +890,9 @@ TABLE_SQL = "(lower(body) LIKE '%<table%' OR lower(body) LIKE '%<td%')"
 TABLE_INTENT_WORDS = {
     "costa", "costo", "costi", "prezzo", "prezzi", "vale", "valore", "peso", "pesa",
     "danno", "danni", "tabella", "tabelle", "proprieta", "proprietà", "gittata",
+    "livello", "livelli", "grado", "sfida",
     "cost", "costs", "price", "prices", "weight", "damage", "table", "tables", "range", "properties",
+    "level", "levels",
 }
 
 
@@ -1135,7 +1137,15 @@ def retrieve(question, manual=None, limit=6, only_tables=False, campaign_id=None
             } for entry in named[:2]]
 
         # 4-stage RAG: Section-Aware Parents + Contextual Retrieval + Hybrid (BM25 + Dense RRF) + Cross-Encoder Reranker
-        title_terms = [w for w in words if len(w) >= 4 and w not in SINGLE_TITLE_SKIP and w not in TABLE_INTENT_WORDS]
+        q_clean_words = [w for w in re.findall(r"[^\W_]+", question.lower()) if len(w) >= 2]
+        phrase_terms = [
+            " ".join(q_clean_words[i:i + sz])
+            for sz in (3, 2)
+            for i in range(max(0, len(q_clean_words) - sz + 1))
+            if any(tok not in STOP and tok not in SINGLE_TITLE_SKIP for tok in q_clean_words[i:i + sz])
+        ]
+        single_terms = [w for w in words if len(w) >= 4 and w not in SINGLE_TITLE_SKIP and w not in TABLE_INTENT_WORDS]
+        title_terms = list(dict.fromkeys([*phrase_terms[:6], *single_terms]))
         hybrid_hits = rag_engine.hybrid_retrieve(
             db,
             question,
