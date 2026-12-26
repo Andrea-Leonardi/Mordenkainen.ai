@@ -7,6 +7,8 @@ import os
 import re
 import secrets
 import sqlite3
+import ssl
+import sys
 import threading
 import time
 import urllib.error
@@ -23,6 +25,7 @@ from character_fields import ABILITY_FIELDS, CORE, FIELDS, SLOT_LIMITS
 import rag_engine
 from sheet_renderer import render_page, render_template_page
 from settings import load_env
+import voice_engine
 
 ROOT = Path(__file__).resolve().parent
 load_env(ROOT / ".env")
@@ -3183,6 +3186,130 @@ def create_character(name, campaign_id=1, player_pin=None):
         raise ValueError("A character already has this name in this campaign.") from error
 
 
+NOTES_CLEANUP_PROMPT = (
+    "You are a careful editor cleaning up a voice-dictated Dungeons & Dragons 5e session note. "
+    "You receive a raw speech-to-text transcript plus public campaign context (campaign name, party character names, and previous session titles). "
+    "Rewrite the transcript into clean, well-punctuated Markdown notes in the SAME language as the transcript:\n"
+    "- Fix obvious speech-to-text typos, especially D&D terms and known campaign/character names from the supplied context.\n"
+    "- Remove verbal fillers, stutters, repeated false starts, misheard coughs/noises, and out-of-context side chatter.\n"
+    "- Organize long dictations into clear short paragraphs or clean bullet points when helpful.\n"
+    "- STRICT RULE: Keep every real gameplay fact, name, decision, item, or clue mentioned by the speaker. NEVER invent events, lore, or details not in the transcript.\n"
+    "- Return ONLY the cleaned note text — no preamble, no explanations, no surrounding code fences."
+)
+
+
+def build_voice_prompt(campaign_id, include_sessions=False):
+    campaign = get_campaign(campaign_id)
+    with database() as db:
+        chars = [
+            r["name"] for r in db.execute(
+                "SELECT name FROM characters WHERE campaign_id=? ORDER BY name", (campaign_id,),
+            )
+        ]
+        session_titles = (
+            [r["title"] for r in db.execute(
+                "SELECT title FROM campaign_sessions WHERE campaign_id=? ORDER BY session_number DESC LIMIT 12",
+                (campaign_id,),
+            )]
+            if include_sessions else []
+        )
+    terms = [campaign["name"], *chars, "D&D 5e", "CA", "PF", "d20", "tiro salvezza", "incantesimo", "riposo lungo"]
+    if session_titles:
+        terms.extend(session_titles[:8])
+    return ", ".join(dict.fromkeys(t for t in terms if t))[:420]
+
+
+def clean_dictated_notes(raw_text, campaign_id, lang="it", session_title="", existing_text=""):
+    campaign = get_campaign(campaign_id)
+    with database() as db:
+        chars = [
+            r["name"] for r in db.execute(
+                "SELECT name FROM characters WHERE campaign_id=? ORDER BY name", (campaign_id,),
+            )
+        ]
+        recent_titles = [
+            r["title"] for r in db.execute(
+                "SELECT title FROM campaign_sessions WHERE campaign_id=? ORDER BY session_number DESC LIMIT 12",
+                (campaign_id,),
+            )
+        ]
+    payload = {
+        "language": "Italian" if lang == "it" else "English",
+        "campaign": campaign["name"],
+        "party_characters": chars,
+        "recent_session_titles": recent_titles,
+        "current_session_title": (session_title or "")[:150],
+        "existing_note_tail": (existing_text or "")[-600:],
+        "raw_transcript": raw_text,
+    }
+    max_tok = min(2200, max(700, int(len(raw_text) * 0.6) + 350))
+    msg = ollama_chat(
+        [
+            {"role": "system", "content": NOTES_CLEANUP_PROMPT},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+        ],
+        max_output=max_tok,
+        think=False,
+    )
+    cleaned = (msg.get("content") or "").strip()
+    cleaned = re.sub(r"^```(?:markdown|md)?\s*\n|\n```\s*$", "", cleaned).strip()
+    return cleaned or raw_text
+
+
+def transcribe_audio_request(campaign_id, data):
+    audio_b64 = data.get("audio_b64")
+    if not isinstance(audio_b64, str) or not audio_b64.strip():
+        raise ValueError("Missing audio recording.")
+    if "," in audio_b64[:80] and audio_b64.lstrip().startswith("data:"):
+        audio_b64 = audio_b64.split(",", 1)[1]
+    try:
+        raw_bytes = base64.b64decode(audio_b64, validate=False)
+    except Exception as error:
+        raise ValueError("Invalid audio payload.") from error
+    mode = str(data.get("mode") or "chat").strip().lower()
+    if mode not in ("chat", "notes"):
+        mode = "chat"
+    lang = detect_lang(data)
+    initial_prompt = build_voice_prompt(campaign_id, include_sessions=(mode == "notes"))
+    result = voice_engine.TRANSCRIBER.transcribe_bytes(raw_bytes, language=lang, initial_prompt=initial_prompt)
+    raw_text = result["text"]
+    if not raw_text:
+        return {"text": "", "raw_text": "", "cleaned": False, "duration": result["duration"]}
+    if mode == "notes":
+        try:
+            cleaned = clean_dictated_notes(
+                raw_text,
+                campaign_id,
+                lang=lang,
+                session_title=str(data.get("session_title") or ""),
+                existing_text=str(data.get("existing_text") or ""),
+            )
+            return {
+                "text": cleaned,
+                "raw_text": raw_text,
+                "cleaned": True,
+                "duration": result["duration"],
+            }
+        except RuntimeError as error:
+            print(f"[voice] notes AI cleanup skipped ({error}); returning raw transcript", flush=True)
+            return {
+                "text": raw_text,
+                "raw_text": raw_text,
+                "cleaned": False,
+                "cleanup_warning": str(error),
+                "duration": result["duration"],
+            }
+    return {"text": raw_text, "raw_text": raw_text, "cleaned": False, "duration": result["duration"]}
+
+
+class SafeThreadingHTTPServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ssl.SSLError, ConnectionResetError, BrokenPipeError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         path = getattr(self, "path", "")
@@ -3362,7 +3489,11 @@ class Handler(BaseHTTPRequestHandler):
             if not sess:
                 return
             campaign_id, role, bound_char_id = sess
-            max_body = 65 * 1024 * 1024 if self.path == "/api/dm/upload" else 1048576
+            max_body = (
+                65 * 1024 * 1024 if self.path == "/api/dm/upload"
+                else 36 * 1024 * 1024 if self.path == "/api/transcribe"
+                else 1048576
+            )
             data = self.read_json_body(max_bytes=max_body)
 
             if self.path == "/api/select-character":
@@ -3484,6 +3615,11 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/sessions/delete":
                 delete_session(campaign_id, data.get("id"))
                 self.send({"deleted": True})
+            elif self.path == "/api/transcribe":
+                if role == "player" and bound_char_id is None:
+                    self.send({"error": "Select your character first."}, 403)
+                    return
+                self.send(transcribe_audio_request(campaign_id, data))
             elif self.path == "/api/models":
                 if not self.require_role(sess, "dm"):
                     return
@@ -3531,6 +3667,7 @@ def main():
     parser.add_argument("--reindex-rag", action="store_true", help="Rebuild the 4-stage RAG index for manuals and all campaigns")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--https", action="store_true", help="Serve over local HTTPS (required for microphone on phones over LAN)")
     parser.add_argument("--ollama-url", help="Ollama server URL (e.g. Colab tunnel https://xxx.trycloudflare.com)")
     parser.add_argument("--model", help="Ollama model name (overrides DND_MODEL)")
     parser.add_argument("--context", type=int, help="Context length num_ctx (overrides DND_CONTEXT)")
@@ -3557,14 +3694,28 @@ def main():
             reindex_campaign_documents(camp["id"])
         return
     rag_engine.warmup(allow_download=False)
+    threading.Thread(target=lambda: _safe_warmup_voice(), daemon=True).start()
     with database() as db:
         campaigns = [dict(r) for r in db.execute("SELECT id, slug, name, player_pin, dm_pin FROM campaigns ORDER BY id")]
     for camp in campaigns:
         reindex_campaign_notes(camp["id"])
         reindex_campaign_documents(camp["id"])
-    with ThreadingHTTPServer((args.host, args.port), Handler) as server:
+    use_https = args.https or os.getenv("DND_HTTPS", "").strip().lower() in ("1", "true", "yes", "on")
+    with SafeThreadingHTTPServer((args.host, args.port), Handler) as server:
+        scheme = "http"
+        lan_ips = []
+        if use_https:
+            cert_file, key_file, lan_ips = voice_engine.ensure_self_signed_cert(DOCUMENTS / "ssl")
+            ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ssl_ctx.load_cert_chain(certfile=str(cert_file), keyfile=str(key_file))
+            server.socket = ssl_ctx.wrap_socket(server.socket, server_side=True)
+            scheme = "https"
         display_host = "127.0.0.1" if args.host == "0.0.0.0" else args.host
-        print(f"Web app at http://{display_host}:{args.port}/ (listening on {args.host})", flush=True)
+        print(f"Web app at {scheme}://{display_host}:{args.port}/ (listening on {args.host})", flush=True)
+        if args.host == "0.0.0.0":
+            for ip in (lan_ips or voice_engine.detect_lan_ips()):
+                if ip != "127.0.0.1":
+                    print(f"LAN URL (phones/tablets): {scheme}://{ip}:{args.port}/", flush=True)
         print(f"Ollama: {OLLAMA_URL} | Model: {MODEL} | Context: {CONTEXT} | Think: {THINK}", flush=True)
         for camp in campaigns:
             print(
@@ -3573,6 +3724,13 @@ def main():
                 flush=True,
             )
         server.serve_forever()
+
+
+def _safe_warmup_voice():
+    try:
+        voice_engine.TRANSCRIBER.load()
+    except Exception as error:
+        print(f"[voice] warmup skipped: {error}", flush=True)
 
 
 if __name__ == "__main__":

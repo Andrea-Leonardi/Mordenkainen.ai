@@ -327,6 +327,30 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 .compose-actions { display:flex; flex:none; gap:.28rem; align-items:center }
 .composer .send-button { display:inline-flex; align-items:center; justify-content:center; width:2.45rem; height:2.45rem; padding:0; margin:0; border-radius:.72rem; flex:none }
 .composer .send-button:disabled { opacity:.45; cursor:wait }
+.mic-btn {
+  display:inline-flex; align-items:center; justify-content:center; gap:.35rem;
+  min-width:2.45rem; height:2.45rem; padding:0 .55rem; margin:0; border-radius:.72rem; flex:none;
+  background:transparent; color:var(--muted); border:1px solid var(--line); font-size:.82rem; font-weight:650;
+  transition:background .15s, color .15s, border-color .15s;
+}
+.mic-btn:hover { color:var(--text); background:var(--raised); border-color:#56576c; filter:none }
+.mic-btn.is-recording {
+  background:#5c1f24; color:#ffd7d7; border-color:#e05a63;
+  animation:micPulse 1.25s infinite ease-in-out;
+}
+.mic-btn.is-working { opacity:.75; cursor:wait; color:var(--gold); border-color:#665128 }
+.mic-btn:disabled { opacity:.45; cursor:wait }
+.mic-notes-btn {
+  display:inline-flex; align-items:center; gap:.4rem; padding:.5rem .8rem; font-size:.88rem;
+  background:transparent; color:var(--text); border:1px solid var(--line); border-radius:.55rem;
+}
+.mic-notes-btn:hover { background:var(--raised); border-color:#56576c; filter:none }
+.mic-notes-btn.is-recording {
+  background:#5c1f24; color:#ffd7d7; border-color:#e05a63;
+  animation:micPulse 1.25s infinite ease-in-out;
+}
+.mic-notes-btn.is-working { color:var(--gold); border-color:#665128; cursor:wait }
+@keyframes micPulse { 0%, 100% { box-shadow:0 0 0 0 rgba(224,90,99,.45) } 50% { box-shadow:0 0 0 6px rgba(224,90,99,0) } }
 .sheet-chat-title { display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap; margin-bottom:.7rem }
 .lang-row { display:flex; align-items:center; justify-content:space-between; gap:.5rem; flex-wrap:wrap; margin-bottom:1.1rem }
 #login .brand { margin:0; font-size:1.75rem }
@@ -542,6 +566,7 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 <div class="compose-bar">
 <textarea id="question" maxlength="1000" rows="1" enterkeyhint="send" data-i18n-placeholder="askPlaceholder" placeholder="Ask anything…"></textarea>
 <div class="compose-actions">
+<button type="button" id="general-mic" class="mic-btn" data-i18n-title="voiceRecord" aria-label="Dictate voice message" title="Dictate voice message"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" stroke-width="1.9"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></button>
 <button type="submit" class="send-button" data-i18n-title="sendMessage" aria-label="Send message" title="Send message"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 15.5V4.5M5.5 9l4.5-4.5L14.5 9" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 </div>
 </div>
@@ -571,8 +596,10 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 <textarea id="ns-body" class="session-body" maxlength="40000" data-i18n-placeholder="sessionBodyPlaceholder" placeholder="What happened during this session…"></textarea>
 <div class="buttons">
 <button type="submit" data-i18n="saveSessionBtn">Save session</button>
+<button type="button" id="ns-mic" class="mic-notes-btn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" stroke-width="2"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span data-i18n="voiceDictateNotes">Dictate notes</span></button>
 <button type="button" class="secondary" id="ns-cancel" data-i18n="cancel">Cancel</button>
 </div>
+<p id="ns-voice-msg" class="model-msg" role="status"></p>
 </form>
 </section>
 <div class="notes-search-bar">
@@ -784,6 +811,7 @@ summary { cursor: pointer; padding: .44rem 0; font-weight: 650 }
 <div class="compose-bar">
 <textarea id="request" maxlength="1000" rows="1" enterkeyhint="send" data-i18n-placeholder="sheetPlaceholder" placeholder="Ask about or update the sheet…"></textarea>
 <div class="compose-actions">
+<button type="button" id="sheet-mic" class="mic-btn" data-i18n-title="voiceRecord" aria-label="Dictate voice message" title="Dictate voice message"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" stroke-width="1.9"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></button>
 <button type="submit" class="send-button" data-i18n-title="sendMessage" aria-label="Send message" title="Send message"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 15.5V4.5M5.5 9l4.5-4.5L14.5 9" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 </div>
 </div>
@@ -937,6 +965,14 @@ const I18N = {
     stageThinking: 'Thinking…', stageGenerating: 'Generating answer…', stageSearch: 'Searching manuals & notes…',
     stageReadPage: 'Reading manual page…', stageInspectImage: 'Inspecting PDF page image…',
     stageReadSheet: 'Reading character sheet…',
+    voiceRecord: 'Dictate with microphone', voiceStop: 'Stop recording',
+    voiceDictateNotes: 'Dictate notes', voiceStopShort: 'Stop',
+    voiceTranscribing: 'Transcribing audio…', voiceCleaningNotes: 'Transcribing & polishing notes with AI…',
+    voiceNotesDone: 'Notes transcribed & polished ✓ Review and click Save.',
+    voiceNotesRawFallback: 'Transcribed (AI polish unavailable — raw text inserted).',
+    voiceNoSpeech: 'No speech detected in the recording.',
+    voiceMicDenied: 'Microphone permission denied. Allow microphone access in your browser settings.',
+    voiceNeedHttps: 'Live microphone requires HTTPS on phones (launch with --https). Opening native recorder…',
   },
   it: {
     pinLabel: 'PIN della campagna', signIn: 'Entra',
@@ -1056,6 +1092,14 @@ const I18N = {
     stageThinking: 'Sto ragionando…', stageGenerating: 'Elaboro la risposta…', stageSearch: 'Cerco nei manuali e negli appunti…',
     stageReadPage: 'Leggo la pagina del manuale…', stageInspectImage: 'Ispeziono la tabella sul PDF…',
     stageReadSheet: 'Consulto la scheda…',
+    voiceRecord: 'Detta con il microfono', voiceStop: 'Ferma registrazione',
+    voiceDictateNotes: 'Detta appunti', voiceStopShort: 'Stop',
+    voiceTranscribing: 'Trascrivo l’audio…', voiceCleaningNotes: 'Trascrivo e sistemo gli appunti con l’AI…',
+    voiceNotesDone: 'Appunti trascritti e sistemati ✓ Controlla e premi Salva.',
+    voiceNotesRawFallback: 'Trascritto (pulizia AI non disponibile: testo grezzo inserito).',
+    voiceNoSpeech: 'Nessuna voce rilevata nella registrazione.',
+    voiceMicDenied: 'Permesso microfono negato. Abilita il microfono nelle impostazioni del browser.',
+    voiceNeedHttps: 'Il microfono in pagina richiede HTTPS su telefono (avvia con --https). Apro il registratore nativo…',
   },
 };
 const IT_FIELDS = {
@@ -2101,6 +2145,17 @@ function renderSessions() {
     const msg = make('p', '', 'model-msg');
     const saveBtn = make('button', t().saveSessionBtn);
     saveBtn.type = 'submit';
+    const micBtn = make('button', undefined, 'mic-notes-btn');
+    micBtn.type = 'button';
+    micBtn.innerHTML = MIC_ICON_SMALL + '<span>' + t().voiceDictateNotes + '</span>';
+    attachVoiceRecorder(micBtn, {
+      mode: 'notes',
+      target: bodyArea,
+      statusEl: msg,
+      getTitle: () => titleInput.value.trim(),
+      onBeforeStart: () => { dirtySessionIds.add(s.id); },
+      onInserted: () => { dirtySessionIds.add(s.id); },
+    });
     const delBtn = make('button', t().deleteBtn, 'secondary danger-btn');
     delBtn.type = 'button';
     delBtn.onclick = () => {
@@ -2112,7 +2167,7 @@ function renderSessions() {
       });
     };
     const btns = make('div', undefined, 'buttons');
-    btns.append(saveBtn, delBtn);
+    btns.append(saveBtn, micBtn, delBtn);
     form.append(grid, make('label', t().sessionBodyLabel), bodyArea, btns, msg);
     form.onsubmit = event => {
       event.preventDefault();
@@ -3206,6 +3261,174 @@ function sizeComposer(input) {
   input.style.height = 'auto';
   input.style.height = Math.min(input.scrollHeight, 144) + 'px';
 }
+const MIC_ICON_CHAT = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" stroke-width="1.9"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
+const MIC_ICON_SMALL = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" stroke-width="2"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const STOP_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2"/></svg>';
+let activeVoiceStop = null;
+function fmtTimer(sec) {
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+async function blobToBase64(blob) {
+  const buf = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+function attachVoiceRecorder(btn, opts) {
+  if (!btn) return;
+  const isNotes = opts.mode === 'notes';
+  let recorder = null, stream = null, chunks = [], timerId = null, seconds = 0, working = false;
+  const setStatus = (text, isErr = false) => {
+    const box = opts.statusEl || el('status');
+    if (!box) return;
+    box.classList.toggle('err', isErr);
+    box.textContent = text;
+  };
+  const renderIdle = () => {
+    btn.classList.remove('is-recording', 'is-working');
+    btn.disabled = false;
+    if (isNotes) {
+      btn.innerHTML = MIC_ICON_SMALL + '<span>' + t().voiceDictateNotes + '</span>';
+    } else {
+      btn.innerHTML = MIC_ICON_CHAT;
+      btn.title = t().voiceRecord;
+      btn.setAttribute('aria-label', t().voiceRecord);
+    }
+  };
+  const renderRecording = () => {
+    btn.classList.add('is-recording');
+    btn.classList.remove('is-working');
+    const lbl = fmtTimer(seconds);
+    if (isNotes) {
+      btn.innerHTML = STOP_ICON + '<span>' + t().voiceStopShort + ' ' + lbl + '</span>';
+    } else {
+      btn.innerHTML = STOP_ICON + '<span>' + lbl + '</span>';
+      btn.title = t().voiceStop;
+      btn.setAttribute('aria-label', t().voiceStop);
+    }
+  };
+  const renderWorking = () => {
+    btn.classList.remove('is-recording');
+    btn.classList.add('is-working');
+    btn.disabled = true;
+    btn.innerHTML = '<span>…</span>';
+  };
+  const cleanupStream = () => {
+    if (timerId) { clearInterval(timerId); timerId = null; }
+    if (stream) { stream.getTracks().forEach(tr => tr.stop()); stream = null; }
+    recorder = null;
+    if (activeVoiceStop === stopRecording) activeVoiceStop = null;
+  };
+  const sendBlob = async blob => {
+    if (!blob || blob.size < 400) {
+      setStatus(t().voiceNoSpeech, true);
+      return;
+    }
+    working = true;
+    renderWorking();
+    setStatus(isNotes ? t().voiceCleaningNotes : t().voiceTranscribing, false);
+    try {
+      const audio_b64 = await blobToBase64(blob);
+      const payload = {audio_b64, lang, mode: opts.mode || 'chat'};
+      if (isNotes) {
+        payload.session_title = opts.getTitle ? opts.getTitle() : '';
+        payload.existing_text = opts.target ? opts.target.value : '';
+      }
+      const res = await api('transcribe', payload);
+      const text = (res.text || '').trim();
+      if (!text) {
+        setStatus(t().voiceNoSpeech, true);
+      } else if (opts.target) {
+        const cur = opts.target.value;
+        const sep = !cur.trim() ? '' : (isNotes ? '\n\n' : (/\s$/.test(cur) ? '' : ' '));
+        opts.target.value = cur + sep + text;
+        opts.target.dispatchEvent(new Event('input', {bubbles: true}));
+        opts.target.focus();
+        if (opts.onInserted) opts.onInserted(text);
+        if (isNotes) {
+          setStatus(res.cleaned ? t().voiceNotesDone : t().voiceNotesRawFallback, false);
+        } else {
+          setStatus('', false);
+        }
+      }
+    } catch (error) {
+      setStatus(error.message, true);
+    } finally {
+      working = false;
+      renderIdle();
+    }
+  };
+  const stopRecording = () => {
+    if (recorder && recorder.state === 'recording') {
+      try { recorder.stop(); } catch {}
+    } else {
+      cleanupStream();
+      renderIdle();
+    }
+  };
+  const openFallbackCapture = () => {
+    const picker = document.createElement('input');
+    picker.type = 'file';
+    picker.accept = 'audio/*';
+    picker.capture = 'microphone';
+    picker.onchange = () => {
+      const file = picker.files?.[0];
+      if (file) sendBlob(file);
+    };
+    picker.click();
+  };
+  btn.onclick = async () => {
+    if (working) return;
+    if (recorder && recorder.state === 'recording') {
+      stopRecording();
+      return;
+    }
+    if (activeVoiceStop) activeVoiceStop();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setStatus(t().voiceNeedHttps, false);
+      openFallbackCapture();
+      return;
+    }
+    try {
+      if (opts.onBeforeStart) opts.onBeforeStart();
+      stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}});
+      const preferred = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+      const mimeType = preferred.find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
+      chunks = [];
+      recorder = mimeType ? new MediaRecorder(stream, {mimeType}) : new MediaRecorder(stream);
+      recorder.ondataavailable = ev => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+      recorder.onstop = () => {
+        const type = recorder?.mimeType || mimeType || 'audio/webm';
+        const blob = new Blob(chunks, {type});
+        cleanupStream();
+        sendBlob(blob);
+      };
+      recorder.start(250);
+      seconds = 0;
+      activeVoiceStop = stopRecording;
+      renderRecording();
+      setStatus('', false);
+      timerId = setInterval(() => { seconds += 1; renderRecording(); }, 1000);
+    } catch (error) {
+      cleanupStream();
+      renderIdle();
+      const denied = error && (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError');
+      setStatus(denied ? t().voiceMicDenied : (error.message || t().voiceMicDenied), true);
+    }
+  };
+}
+attachVoiceRecorder(el('general-mic'), {mode: 'chat', target: el('question')});
+attachVoiceRecorder(el('sheet-mic'), {mode: 'chat', target: el('request')});
+attachVoiceRecorder(el('ns-mic'), {
+  mode: 'notes',
+  target: el('ns-body'),
+  statusEl: el('ns-voice-msg'),
+  getTitle: () => el('ns-title').value.trim(),
+});
 applyLanguage();
 loadCampaignList();
 if (authToken) run(() => refresh(true));
