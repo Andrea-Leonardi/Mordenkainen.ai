@@ -174,7 +174,10 @@ def update_model_config(data):
     return {**model_config_state(), "unloaded_local": unloaded}
 PROPOSAL_KEY = secrets.token_bytes(32)
 SESSION_KEY = secrets.token_bytes(32)
-STOP = set("the a an how long does do is are can what when where which for of to in on and from my your please a e o di da dei del della delle degli il lo la le gli i un una quanto quale quali che come con per al alla si posso nel dura cosa se usare usa quando ha è".split())
+STOP = set(
+    "the a an how long does do did is are was were can could what when where which who why for of to in on and from my your please about with that this they them their has have been manual book document "
+    "a e o di da dei del della delle degli dello dalla dalle dagli dallo il lo la le gli i un uno una quanto quale quali che chi dove quando come con per al alla alle agli allo si posso nel nella nelle negli nello sul sulla sulle sugli sullo tra fra senza sopra sotto dura cosa se usare usa ha è sono era erano stato stata stati state essere fare avere caso base manuale manuali documento documenti pdf suo sua suoi sue loro questo questa questi queste quello quella quelli quelle anche molto poco solo tutto tutti tutte secondo riguardo parla dice dicono info informazioni".split()
+)
 
 
 def now_iso():
@@ -869,7 +872,10 @@ def resolve_document_entry(name, campaign_id=None, role="player"):
     """Resolve a manual or campaign document name strictly respecting role visibility."""
     if not isinstance(name, str) or not name.strip():
         return None
-    cleaned = re.sub(r"[^a-z0-9]", "", name.casefold())
+    stripped = re.sub(r"^\s*\[[^\]]+\]\s*", "", name.strip())
+    cleaned = re.sub(r"[^a-z0-9]", "", stripped.casefold())
+    if not cleaned:
+        return None
     # 1. Shared base manuals
     for manual_name in available_manuals():
         stem = Path(manual_name).stem.casefold()
@@ -904,6 +910,25 @@ def resolve_document_entry(name, campaign_id=None, role="player"):
     return None
 
 
+def merge_overlapping_chunks(chunks):
+    merged = []
+    for text in chunks:
+        words = str(text or "").split()
+        if not words:
+            continue
+        if not merged:
+            merged.extend(words)
+            continue
+        overlap = 0
+        max_k = min(30, len(merged), len(words))
+        for k in range(max_k, 4, -1):
+            if merged[-k:] == words[:k]:
+                overlap = k
+                break
+        merged.extend(words[overlap:])
+    return " ".join(merged)
+
+
 def retrieve_campaign_passages(db, question, campaign_id, role="player", source_filter=None, limit=4):
     if not campaign_id:
         return []
@@ -912,40 +937,104 @@ def retrieve_campaign_passages(db, question, campaign_id, role="player", source_
     if not words:
         return []
     and_query, or_query = fts_queries_for_words(words)
-    vis_sql = " AND visibility IN ('notes', 'public', 'dm')" if role == "dm" else " AND visibility IN ('notes', 'public')"
-    src_sql = " AND source = ?" if source_filter else ""
-    base_params = [campaign_id] + ([source_filter] if source_filter else [])
-    rows = []
-    seen_rowids = set()
-    for q in (and_query, or_query):
-        if not q:
-            continue
-        fetched = db.execute(f"""
-            SELECT rowid, visibility, source, page, body
-            FROM campaign_passages
-            WHERE campaign_passages MATCH ? AND campaign_id = ?{vis_sql}{src_sql}
-            ORDER BY bm25(campaign_passages)
-            LIMIT 12
-        """, (q, *base_params)).fetchall()
-        for row in fetched:
-            if row["rowid"] not in seen_rowids:
-                rows.append(row)
-                seen_rowids.add(row["rowid"])
+
+    def fetch_bucket(vis_clause, src_filter, max_items):
+        src_sql = " AND source = ?" if src_filter else ""
+        base_params = [campaign_id] + ([src_filter] if src_filter else [])
+        picked = []
+        seen_rowids = set()
+        for is_exact, q in ((True, and_query), (False, or_query)):
+            if not q:
+                continue
+            fetched = db.execute(f"""
+                SELECT rowid, visibility, source, page, body
+                FROM campaign_passages
+                WHERE campaign_passages MATCH ? AND campaign_id = ?{vis_clause}{src_sql}
+                ORDER BY bm25(campaign_passages)
+                LIMIT 12
+            """, (q, *base_params)).fetchall()
+            for row in fetched:
+                if row["rowid"] not in seen_rowids:
+                    picked.append((row, is_exact))
+                    seen_rowids.add(row["rowid"])
+            if len(picked) >= max_items * 2 and is_exact:
+                break
+        return picked
+
+    if source_filter:
+        vis_sql = " AND visibility IN ('public', 'dm')" if role == "dm" else " AND visibility = 'public'"
+        raw_hits = fetch_bucket(vis_sql, source_filter, limit)
+    elif role == "dm":
+        # Give private/public campaign books dedicated retrieval so notes cannot crowd out adventure modules
+        doc_hits = fetch_bucket(" AND visibility IN ('dm', 'public')", None, max(2, limit))
+        note_hits = fetch_bucket(" AND visibility = 'notes'", None, max(1, limit // 2))
+        raw_hits = []
+        # Interleave prioritizing exact matches and campaign docs while keeping notes visible
+        exact_docs = [h for h in doc_hits if h[1]]
+        exact_notes = [h for h in note_hits if h[1]]
+        other_docs = [h for h in doc_hits if not h[1]]
+        other_notes = [h for h in note_hits if not h[1]]
+        if exact_docs:
+            raw_hits.extend(exact_docs[:max(2, limit - 1)])
+            raw_hits.extend(exact_notes[:1])
+            raw_hits.extend(exact_docs[max(2, limit - 1):])
+            raw_hits.extend(exact_notes[1:])
+        else:
+            raw_hits.extend(exact_notes[:2])
+            raw_hits.extend(other_docs[:max(2, limit - 1)])
+            raw_hits.extend(other_notes[:1])
+        raw_hits.extend(other_docs)
+        raw_hits.extend(other_notes)
+    else:
+        raw_hits = fetch_bucket(" AND visibility IN ('notes', 'public')", None, limit)
+
     found = []
+    seen_pages = set()
     seen_keys = set()
-    for row in rows:
-        key = (row["visibility"], row["source"], row["page"], row["body"])
-        if key in seen_keys:
-            continue
-        seen_keys.add(key)
+    expanded_count = 0
+    for row, is_exact in raw_hits:
+        page_key = (row["visibility"], row["source"], row["page"])
+        if row["visibility"] in ("dm", "public") and row["page"] > 0:
+            if page_key in seen_pages:
+                continue
+            seen_pages.add(page_key)
+            if expanded_count < 2:
+                prev_row = db.execute("""
+                    SELECT body FROM campaign_passages
+                    WHERE rowid = ? AND campaign_id = ? AND visibility = ? AND source = ? AND page = ?
+                """, (row["rowid"] - 1, campaign_id, row["visibility"], row["source"], row["page"])).fetchone()
+                prev_low = prev_row["body"].lower() if prev_row else ""
+                include_prev = bool(prev_row and any(re.search(rf"\b{re.escape(stem_word(w))}", prev_low) for w in words))
+                start_id = row["rowid"] - 1 if include_prev else row["rowid"]
+                end_id = row["rowid"] + (2 if include_prev else 3)
+                nearby = db.execute("""
+                    SELECT body FROM campaign_passages
+                    WHERE rowid BETWEEN ? AND ? AND campaign_id = ? AND visibility = ? AND source = ? AND page = ?
+                    ORDER BY rowid
+                """, (start_id, end_id, campaign_id, row["visibility"], row["source"], row["page"])).fetchall()
+                body_text = merge_overlapping_chunks([item["body"] for item in nearby]) if nearby else row["body"]
+                expanded = len(nearby) > 1
+                expanded_count += 1
+            else:
+                body_text = row["body"]
+                expanded = False
+        else:
+            key = (row["visibility"], row["source"], row["page"], row["body"])
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            body_text = row["body"]
+            expanded = False
         prefix = "[DM] " if row["visibility"] == "dm" else ""
         found.append({
             "source": prefix + row["source"],
             "raw_source": row["source"],
             "page": row["page"],
-            "body": clean_passage_text(row["body"]),
-            "has_table": has_html_table(row["body"]),
+            "body": clean_passage_text(body_text),
+            "has_table": has_html_table(body_text),
             "visibility": row["visibility"],
+            "exact_match": is_exact,
+            "expanded": expanded,
         })
         if len(found) == limit:
             break
@@ -1094,10 +1183,14 @@ def retrieve(question, manual=None, limit=6, only_tables=False, campaign_id=None
                 break
 
         if campaign_hits:
-            if found and (found[0].get("has_table") or "end_page" in found[0] or found[0].get("title_match")):
-                combined = [*found[:max(2, limit - min(len(campaign_hits), 2))], *campaign_hits[:2]]
+            camp_slots = 3 if (role == "dm" and limit >= 6) else 2
+            camp_top_exact = any(h.get("exact_match") and h.get("visibility") in ("dm", "public") for h in campaign_hits[:2])
+            manual_is_canonical = bool(found and ("end_page" in found[0] or (found[0].get("has_table") and wants_table)))
+            if manual_is_canonical or (found and found[0].get("title_match") and not camp_top_exact):
+                manual_slots = max(2, limit - min(len(campaign_hits), camp_slots))
+                combined = [*found[:manual_slots], *campaign_hits[:camp_slots]]
             else:
-                combined = [*campaign_hits[:2], *found]
+                combined = [*campaign_hits[:camp_slots], *found]
             return combined[:limit]
     return found
 
@@ -1489,13 +1582,19 @@ QUESTION_SCHEMA = {
 def needs_context_rewrite(question):
     q = question.strip().casefold()
     words = re.findall(r"[^\W\d_]+", q)
-    if len(words) <= 4:
+    if len(words) <= 5:
         return True
-    if re.match(r"^(?:e|ma|allora|invece|anche|quindi|però|pero|and|but|so|what about|how about)\b", q):
+    if re.match(
+        r"^(?:e|ma|allora|invece|anche|quindi|però|pero|per\s+caso|in\s+base|a\s+proposito|e\s+se|"
+        r"ha|è|e'|era|sono|può|puo|sa|fa|vive|sta|serve|vale|costa|usa|lancia|funziona|"
+        r"and|but|so|what\s+about|how\s+about|is\s+it|is\s+she|is\s+he|does\s+it|does\s+she|does\s+he|"
+        r"can\s+it|can\s+she|can\s+he|could)\b",
+        q,
+    ):
         return True
     if re.search(
         r"\b(?:quello|quella|quelli|quelle|questo|questa|questi|queste|esso|essa|essi|esse|lui|lei|loro|"
-        r"it|its|them|they|that|this|those|these|he|she|him|her)\b",
+        r"suo|sua|suoi|sue|gli|it|its|them|they|that|this|those|these|he|she|him|her)\b",
         q,
     ):
         return True
@@ -1722,7 +1821,7 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
     standalone = question_context(question, history)
     t_rewrite = time.perf_counter() - t_rw0
     t_rag0 = time.perf_counter()
-    sources = retrieve(standalone, campaign_id=campaign_id, role=role, limit=5)
+    sources = retrieve(standalone, campaign_id=campaign_id, role=role, limit=6 if role == "dm" else 5)
     direct_spell = bool(sources and "end_page" in sources[0])
     focus = ""
     if direct_spell and re.search(r"\b(?:come funziona|cosa fa|what does|how does)\b", question.casefold()):
@@ -1800,7 +1899,7 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
     q_words = set(re.findall(r"[^\W\d_]+", standalone.lower()))
     wants_table_vision = bool(q_words & TABLE_INTENT_WORDS)
     for i, item in enumerate(sources, 1):
-        limit_len = 3000 if "end_page" in item else 1700 if i == 1 else 1050
+        limit_len = 3000 if "end_page" in item else 2500 if (i == 1 and item.get("expanded")) else 1700 if i == 1 else 1350 if item.get("expanded") else 1050
         is_table = bool(item.get("has_table"))
         auto_visual = False
         raw_doc_name = item.get("raw_source", item["source"])
@@ -2096,9 +2195,10 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
 
     response = clean_math_formatting(response)
     response = re.sub(
-        r"\[(?:id:\s*)?(\d+)\]",
+        r"\[(?:(?:id|passaggio|passaggi|passage|fonte|source)\s*:?\s*)?(\d+)\]",
         lambda match: f"[{match[1]}]" if 1 <= int(match[1]) <= len(collected_sources) else "",
         response,
+        flags=re.IGNORECASE,
     )
     if direct_spell and len(collected_sources) == 1 and "[1]" not in response:
         response = response.rstrip() + "\n\nSource: [1]."
