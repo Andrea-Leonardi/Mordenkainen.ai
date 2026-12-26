@@ -20,6 +20,7 @@ from pathlib import Path
 from spell_index import normalize as normalize_spell_name, spell_sections
 
 from character_fields import ABILITY_FIELDS, CORE, FIELDS, SLOT_LIMITS
+import rag_engine
 from sheet_renderer import render_page, render_template_page
 from settings import load_env
 
@@ -357,6 +358,7 @@ def initialize():
             )
             WHERE player_pin = '' AND campaign_id IS NOT NULL
         """)
+        rag_engine.init_rag_schema(db)
 
 
 def get_campaign(campaign_id):
@@ -499,16 +501,22 @@ def reindex_campaign_notes(campaign_id):
             (campaign_id,),
         ).fetchall()
         count = 0
+        rag_parents = []
         for row in sessions:
             header = f"Session {row['session_number']} ({row['session_date']}): {row['title']}" if row["session_date"] else f"Session {row['session_number']}: {row['title']}"
             full_text = f"{header}\n{row['body']}".strip()
             source_label = f"Notes · Session {row['session_number']}: {row['title']}"
+            rag_parents.extend(rag_engine.build_markdown_sections(source_label, full_text, page=row["session_number"]))
             for chunk in chunk_text_words(full_text, step=120, overlap=20):
                 db.execute(
                     "INSERT INTO campaign_passages(campaign_id, visibility, source, page, body) VALUES (?, 'notes', ?, ?, ?)",
                     (campaign_id, source_label, row["session_number"], chunk),
                 )
                 count += 1
+        rag_engine.index_rag_sections(
+            db, rag_parents, scope="campaign", campaign_id=campaign_id,
+            visibility="notes", replace_existing=True, compute_embeddings=True, allow_download=False,
+        )
     return count
 
 
@@ -632,6 +640,7 @@ def reindex_campaign_documents(campaign_id):
         db.execute("DELETE FROM campaign_passages WHERE campaign_id=? AND visibility IN ('public', 'dm')", (campaign_id,))
         for vis in ("public", "dm"):
             folder = paths[vis]
+            vis_rag_parents = []
             for file_path in sorted(folder.iterdir()):
                 if not file_path.is_file() or file_path.suffix.lower() not in ALLOWED_DOC_EXTS:
                     continue
@@ -639,6 +648,7 @@ def reindex_campaign_documents(campaign_id):
                 ext = file_path.suffix.lower()
                 if ext in (".md", ".txt"):
                     text = file_path.read_text(encoding="utf-8-sig", errors="replace")
+                    vis_rag_parents.extend(rag_engine.build_markdown_sections(file_path.name, text, page=0))
                     for chunk in chunk_text_words(text, step=110, overlap=20):
                         db.execute(
                             "INSERT INTO campaign_passages(campaign_id, visibility, source, page, body) VALUES (?, ?, ?, 0, ?)",
@@ -648,6 +658,16 @@ def reindex_campaign_documents(campaign_id):
                 elif ext == ".pdf":
                     try:
                         pages = extract_campaign_pdf_pages(file_path, paths["ocr"])
+                        ocr_dir = paths["ocr"] / file_path.stem
+                        if ocr_dir.is_dir() and any(ocr_dir.glob("*.json")):
+                            ocr_pages = [
+                                (int(p.stem), json.loads(p.read_text(encoding="utf-8")))
+                                for p in sorted(ocr_dir.glob("*.json"))
+                                if p.stem.isdigit()
+                            ]
+                            vis_rag_parents.extend(rag_engine.build_ocr_manual_sections(file_path.name, ocr_pages))
+                        else:
+                            vis_rag_parents.extend(rag_engine.build_pdf_layout_sections(file_path.name, file_path))
                     except Exception as error:
                         print(f"[campaign-index] failed {file_path.name}: {error}", flush=True)
                         continue
@@ -658,6 +678,10 @@ def reindex_campaign_documents(campaign_id):
                                 (campaign_id, vis, file_path.name, page_num, chunk),
                             )
                             counts["passages"] += 1
+            rag_engine.index_rag_sections(
+                db, vis_rag_parents, scope="campaign", campaign_id=campaign_id,
+                visibility=vis, replace_existing=True, compute_embeddings=True, allow_download=False,
+            )
     return counts
 
 
@@ -733,6 +757,7 @@ def index_manuals():
         if not manuals:
             raise ValueError("Add at least one PDF to documents/manuals before indexing.")
         db.execute("DELETE FROM passages")
+        all_rag_parents = []
         for path in manuals:
             name = path.name
             ocr_dir = DOCUMENTS / "ocr" / path.stem
@@ -757,9 +782,16 @@ def index_manuals():
             db.executemany("INSERT INTO spell_entries VALUES (?,?,?,?,?)",
                            ((title, name, page, end_page, body)
                             for title, page, end_page, body in spell_sections(ocr_pages)))
+            manual_parents = rag_engine.build_ocr_manual_sections(name, ocr_pages)
+            all_rag_parents.extend(manual_parents)
             if count == 0:
                 raise ValueError(f"No text extracted from {name}.")
-            print(f"{name}: {count} passages", flush=True)
+            print(f"{name}: {count} legacy passages, {len(manual_parents)} RAG sections", flush=True)
+        stats = rag_engine.index_rag_sections(
+            db, all_rag_parents, scope="manual", campaign_id=0, visibility="manual",
+            replace_existing=True, compute_embeddings=True, allow_download=True,
+        )
+        print(f"[rag] indexed manuals: {stats['parents']} parent sections, {stats['chunks']} contextual chunks", flush=True)
 
 
 def has_html_table(text):
@@ -1062,6 +1094,61 @@ def retrieve(question, manual=None, limit=6, only_tables=False, campaign_id=None
     campaign_doc_name = resolved["name"] if resolved and resolved["kind"] == "campaign_doc" else None
 
     with database() as db:
+        and_query, or_query = fts_queries_for_words(words)
+        wants_table = only_tables or any(word in TABLE_INTENT_WORDS for word in words)
+        entity_words = [word for word in words if word not in TABLE_INTENT_WORDS and len(word) > 2]
+        entity_fts_query = None
+        if entity_words:
+            ent_and, ent_or = fts_queries_for_words(entity_words)
+            entity_fts_query = ent_and or ent_or
+
+        # Canonical spell exact match (fast-path for spell descriptions like "Fiotto Acido")
+        canonical_spells = []
+        if not only_tables and scope in ("all", "manuals") and not campaign_doc_name:
+            plain = " " + normalize_spell_name(question) + " "
+            spell_rows = db.execute(
+                "SELECT title,source,page,end_page,body FROM spell_entries" + (" WHERE source=?" if manual_name else ""),
+                (manual_name,) if manual_name else (),
+            )
+            named = [entry for entry in spell_rows if " " + entry["title"] + " " in plain]
+            named.sort(key=lambda entry: (len(entry["title"].split()), len(entry["body"])), reverse=True)
+            canonical_spells = [{
+                "source": entry["source"],
+                "raw_source": entry["source"],
+                "page": entry["page"],
+                "end_page": entry["end_page"],
+                "body": clean_passage_text(entry["body"]),
+                "has_table": has_html_table(entry["body"]),
+                "visibility": "manual",
+            } for entry in named[:2]]
+
+        # 4-stage RAG: Section-Aware Parents + Contextual Retrieval + Hybrid (BM25 + Dense RRF) + Cross-Encoder Reranker
+        title_terms = [w for w in words if len(w) >= 4 and w not in SINGLE_TITLE_SKIP and w not in TABLE_INTENT_WORDS]
+        hybrid_hits = rag_engine.hybrid_retrieve(
+            db,
+            question,
+            and_query,
+            or_query,
+            entity_fts_query=entity_fts_query,
+            title_terms=title_terms,
+            campaign_id=campaign_id,
+            role=role,
+            scope=scope,
+            manual_name=manual_name,
+            campaign_doc_name=campaign_doc_name,
+            only_tables=only_tables,
+            wants_table=wants_table,
+            limit=limit,
+            use_reranker=True,
+        )
+        if hybrid_hits is not None:
+            if canonical_spells:
+                spell_pages = {(s["source"], s["page"]) for s in canonical_spells}
+                merged = [*canonical_spells, *(h for h in hybrid_hits if (h["source"], h["page"]) not in spell_pages)]
+                return merged[:limit]
+            return hybrid_hits[:limit]
+
+        # Legacy FTS5 fallback (only used if rag_chunks table has not been built yet)
         campaign_hits = []
         if campaign_id and not only_tables and scope in ("all", "campaign") and not manual_name:
             camp_limit = limit if (scope == "campaign" or campaign_doc_name) else min(4, max(2, limit // 2))
@@ -1071,7 +1158,6 @@ def retrieve(question, manual=None, limit=6, only_tables=False, campaign_id=None
         if scope == "campaign" or campaign_doc_name:
             return campaign_hits[:limit]
 
-        and_query, or_query = fts_queries_for_words(words)
         single_titles = [w for w in words if len(w) >= 4 and w not in SINGLE_TITLE_SKIP and w not in TABLE_INTENT_WORDS]
         titles = list(dict.fromkeys([
             *(
@@ -1089,9 +1175,6 @@ def retrieve(question, manual=None, limit=6, only_tables=False, campaign_id=None
             extra_params.append(manual_name)
         if only_tables:
             extra_filters += f" AND {TABLE_SQL}"
-
-        wants_table = only_tables or any(word in TABLE_INTENT_WORDS for word in words)
-        entity_words = [word for word in words if word not in TABLE_INTENT_WORDS and len(word) > 2]
 
         rows = []
         seen_rowids = set()
@@ -3415,7 +3498,8 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     global MODEL, CONTEXT, THINK, OLLAMA_URL, REMOTE_OLLAMA_URL
     parser = argparse.ArgumentParser(description="Local tabletop campaign assistant")
-    parser.add_argument("--index", action="store_true", help="Build the local index from OCR checkpoints")
+    parser.add_argument("--index", action="store_true", help="Build the local index (FTS5 + 4-stage RAG) from OCR checkpoints")
+    parser.add_argument("--reindex-rag", action="store_true", help="Rebuild the 4-stage RAG index for manuals and all campaigns")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--ollama-url", help="Ollama server URL (e.g. Colab tunnel https://xxx.trycloudflare.com)")
@@ -3435,9 +3519,15 @@ def main():
     if args.think is not None:
         THINK = args.think.strip().lower()
     initialize()
-    if args.index:
+    if args.index or args.reindex_rag:
         index_manuals()
+        with database() as db:
+            campaigns = [dict(r) for r in db.execute("SELECT id FROM campaigns ORDER BY id")]
+        for camp in campaigns:
+            reindex_campaign_notes(camp["id"])
+            reindex_campaign_documents(camp["id"])
         return
+    rag_engine.warmup(allow_download=False)
     with database() as db:
         campaigns = [dict(r) for r in db.execute("SELECT id, slug, name, player_pin, dm_pin FROM campaigns ORDER BY id")]
     for camp in campaigns:
