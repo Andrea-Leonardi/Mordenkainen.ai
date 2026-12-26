@@ -1370,7 +1370,7 @@ def render_manual_page_b64(manual, page, campaign_id=None, role="player"):
             raise ValueError(f"{entry['name']} has only {len(document)} pages (requested page {page}).")
         pdf_page = document[page - 1]
         rect = pdf_page.rect
-        scale = min(2.0, 1550.0 / max(rect.width, rect.height, 1.0))
+        scale = min(2.0, 1340.0 / max(rect.width, rect.height, 1.0))
         pix = pdf_page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
         img_bytes = pix.tobytes("jpeg", jpg_quality=88)
         label = ("[DM] " if entry["visibility"] == "dm" else "") + entry["name"]
@@ -3162,6 +3162,13 @@ def create_character(name, campaign_id=1, player_pin=None):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        path = getattr(self, "path", "")
+        code = str(args[1]) if len(args) > 1 else ""
+        if code == "200" and path in ("/api/state", "/api/sessions", "/brand.png"):
+            return
+        super().log_message(format, *args)
+
     def send(self, value, status=200, content_type="application/json; charset=utf-8"):
         payload = value if isinstance(value, bytes) else json.dumps(value, ensure_ascii=False).encode()
         self.send_response(status)
