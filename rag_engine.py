@@ -1115,7 +1115,7 @@ def hybrid_retrieve(
         pid = c["id"]
         rrf_s = rrf_scores.get(pid, 0.0)
         ce_s = ce_scores[idx] if ce_scores is not None else None
-        table_boost = 0.14 if (wants_table and c["has_table"] and pid in table_candidate_pids) else (0.05 if (wants_table and c["has_table"]) else 0.0)
+        table_boost = 0.18 if (wants_table and c["has_table"] and pid in table_candidate_pids) else (0.06 if (wants_table and c["has_table"]) else 0.0)
         title_boost = 0.09 if pid in title_candidate_pids else 0.0
         is_primary_code = bool(area_codes) and any(
             c["section"].casefold().startswith(code) or c["body"].casefold().lstrip().startswith(code + ".")

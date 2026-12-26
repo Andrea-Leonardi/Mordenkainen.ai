@@ -2008,7 +2008,7 @@ def answer(question, history=None, campaign_id=1, role="player", character_id=No
         is_table = bool(item.get("has_table"))
         auto_visual = False
         raw_doc_name = item.get("raw_source", item["source"])
-        if is_table and wants_table_vision and i <= 4 and visual_count < 1 and raw_doc_name.lower().endswith(".pdf"):
+        if is_table and wants_table_vision and i <= 6 and visual_count < 1 and raw_doc_name.lower().endswith(".pdf"):
             try:
                 rendered = render_manual_page_b64(raw_doc_name, item["page"], campaign_id=campaign_id, role=role)
                 sid = register_source(
